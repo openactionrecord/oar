@@ -1,0 +1,647 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE rfc [
+  <!ENTITY nbsp "&#160;">
+]>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude"
+     category="info"
+     docName="draft-malhotra-scitt-oar-01"
+     ipr="trust200902"
+     consensus="false"
+     version="3"
+     xml:lang="en"
+     tocInclude="true"
+     sortRefs="true"
+     symRefs="true">
+
+  <front>
+    <title abbrev="Open Action Record (OAR)">Open Action Record (OAR): Authority, Approval and Outcome Evidence for AI Agent Actions</title>
+    <seriesInfo name="Internet-Draft" value="draft-malhotra-scitt-oar-01"/>
+    <author fullname="Ravish Malhotra" initials="R." surname="Malhotra">
+      <address>
+        <email>ravish.oar@gmail.com</email>
+      </address>
+    </author>
+    <date year="2026" month="November" day="25"/>
+    <area>Security</area>
+    <workgroup>Supply Chain Integrity, Transparency, and Trust</workgroup>
+    <keyword>AI agents</keyword>
+    <keyword>SCITT</keyword>
+    <keyword>receipts</keyword>
+    <keyword>authorization</keyword>
+    <keyword>approval</keyword>
+    <keyword>evidence</keyword>
+
+    <abstract>
+      <t>Several profiles record what an AI agent was asked to do, and the decision taken, as signed statements registered with a transparency service. Protocols for agent identity and delegated authorization say whether an agent may ask. After an incident or in a dispute, three further questions decide the case: were the authorizations the action relied on still valid when it committed, did a named person approve this exact action, and did the action change the system of record as recorded?</t>
+      <t>This document defines evidence that any agent action profile can add to answer them: an authority set that binds the digests of the outside authorizations an action relied on to that one action, with a re-check recorded at the moment it commits; an approval binding that ties a person's confirmation, by a passkey or an outside approval service, to the exact action and to what the person was shown; salted commitments to the affected state before and after execution; an outcome confirmation made by reading the system of record; and three outcome classes a relying party can act on. Values are hidden behind salted commitments and can be disclosed field by field. It also states how a verifier obtains the keys and times used to check signatures, so that neither comes from the signer. The constructions are implemented in the Open Action Record (OAR) format, with three verifiers that agree on published test vectors.</t>
+    </abstract>
+  </front>
+
+  <middle>
+    <section anchor="intro">
+      <name>Introduction</name>
+      <t>AI agents increasingly take consequential actions through tools: payouts, transfers, changes to payee bank details, account recovery, refunds and changes to production systems. Signed receipts of those actions are emerging in several forms (<xref target="I-D.farley-acta-signed-receipts"/>, <xref target="I-D.noa-scitt-ai-agent-receipt"/>, <xref target="I-D.mih-scitt-agent-action-capsule"/>), and the SCITT architecture <xref target="RFC9943"/> provides a Transparency Service that registers Signed Statements and returns Receipts. Separately, protocols such as <xref target="I-D.hardt-oauth-aauth-protocol"/> and OAuth 2.0 Rich Authorization Requests <xref target="RFC9396"/> let an agent carry a delegated authorization for a specific kind of action.</t>
+      <t>A party that later relies on the record of an action (a customer in a dispute, an auditor, an insurer, a bank's fraud team, a regulator) needs to join these pieces. Two joins matter:</t>
+      <ol>
+        <li><strong>Authority to action.</strong> Which outside authorizations, sessions, mandates and approvals this action relied on, bound to this one action rather than to the agent or the session in general, and whether each was still valid at the moment the action committed rather than only when it was decided.</li>
+        <li><strong>Action to outcome.</strong> What the action changed in the system of record, beyond the claim that it "executed", and whether a later read of that system agrees.</li>
+      </ol>
+      <t>Between decision and commit there is a window. A token can be revoked, a session can end, a SIM can be swapped, a mandate can expire. A record that shows only that the authorization was valid at decision time does not show that the action was still authorized when it ran. Equally, an approval that proves only that a person authenticated does not show what that person approved.</t>
+      <t>This document addresses these gaps. It does not define a new receipt envelope, a new authorization protocol or a new approval method. It defines fields and checks that compose with existing agent action profiles and authorization protocols. Which authority takes precedence when several apply is the receiving party's policy and is out of scope; this document makes the policy that was applied checkable afterwards.</t>
+
+      <section anchor="reqs">
+        <name>Requirements Language</name>
+        <t>The key words "<bcp14>MUST</bcp14>", "<bcp14>MUST NOT</bcp14>", "<bcp14>REQUIRED</bcp14>", "<bcp14>SHALL</bcp14>", "<bcp14>SHALL NOT</bcp14>", "<bcp14>SHOULD</bcp14>", "<bcp14>SHOULD NOT</bcp14>", "<bcp14>RECOMMENDED</bcp14>", "<bcp14>NOT RECOMMENDED</bcp14>", "<bcp14>MAY</bcp14>", and "<bcp14>OPTIONAL</bcp14>" in this document are to be interpreted as described in BCP&nbsp;14 <xref target="RFC2119"/> <xref target="RFC8174"/> when, and only when, they appear in all capitals, as shown here.</t>
+      </section>
+
+      <section anchor="terms">
+        <name>Terminology</name>
+        <t>This document uses the terms Issuer, Signed Statement, Transparency Service and Receipt as defined in <xref target="RFC9943"/>. In addition:</t>
+        <dl>
+          <dt>Action:</dt><dd>One requested operation by an agent on a system, for example one payout. An action has a decision and may have an approval, an execution and a confirmation.</dd>
+          <dt>Action statement:</dt><dd>A Signed Statement about one step of one action, as defined by an agent action profile.</dd>
+          <dt>Decision statement:</dt><dd>The action statement that records whether the action is allowed, held for a person, or denied.</dd>
+          <dt>System of record:</dt><dd>The system the action changes, for example a payment processor, a core banking system, an identity provider or a database.</dd>
+          <dt>Authority:</dt><dd>An artifact from outside the Issuer that the decision relied on: a delegated authorization token, an OAuth grant with authorization details, a session, a payment mandate, a device or SIM check, or an outside approval service's result.</dd>
+          <dt>Authority issuer:</dt><dd>The party that issued an authority. It is named by the "issuer" member of an authority entry (<xref target="authority-set"/>). It is distinct from the Issuer of the action statements, which this document capitalizes as in <xref target="RFC9943"/>.</dd>
+          <dt>Refused:</dt><dd>An execution result meaning that the action did not run because an authority it relied on changed before it committed (<xref target="recheck"/>), and an outcome class (<xref target="classes"/>). It describes an action, not a judgement on a record.</dd>
+          <dt>Record of key state:</dt><dd>An append-only record of when a signing key was added, rotated, revoked or set to expire, whose positions or times the key holder does not control: either independent of the key holder or witnessed by parties other than the key holder.</dd>
+          <dt>Bound:</dt><dd>Evidence, from a source the signer does not control, that given bytes existed no later than a given position in an ordered record or a given time.</dd>
+          <dt>D(x):</dt><dd>"sha256:" followed by the lower-case hexadecimal SHA-256 digest of the JSON Canonicalization Scheme <xref target="RFC8785"/> serialization of the JSON value x.</dd>
+          <dt>Commitment:</dt><dd>C(v, s) = D({"salt": s, "value": v}), where s is 32 bytes from a cryptographically secure random generator, in lower-case hexadecimal.</dd>
+          <dt>Disclosure:</dt><dd>A pair (s, v) that opens a commitment.</dd>
+          <dt>Instance commitment:</dt><dd>A commitment to the exact action instance: its type, its parameters and its idempotency key.</dd>
+          <dt>Relying party:</dt><dd>Any party that verifies the statements of an action and acts on them.</dd>
+        </dl>
+        <t>Times are <xref target="RFC3339"/> timestamps in UTC.</t>
+      </section>
+    </section>
+
+    <section anchor="commitments">
+      <name>Commitments and Selective Disclosure</name>
+      <t>Statements defined here <bcp14>MUST NOT</bcp14> carry amounts, account or payee identifiers, addresses, email addresses, customer identifiers or other personal data in clear. Each such value is carried as a commitment C(v, s). A verifier given a disclosure (s, v) checks that C(v, s) equals the committed value. Salts <bcp14>MUST NOT</bcp14> be reused across values. A fresh 32-byte salt makes commitments to small value spaces, such as amounts, infeasible to guess.</t>
+      <t>Salts and values <bcp14>SHOULD</bcp14> be stored apart from the statements. Deleting every copy of a value's salt and value leaves the commitment impossible to open, while every statement still verifies. This lets an operator keep statements for as long as record-keeping rules require while erasing the personal data behind them.</t>
+    </section>
+
+    <section anchor="lifecycle">
+      <name>Lifecycle of an Action</name>
+      <t>The statements of one action are linked: each statement after the first names the statement it follows (in OAR, the field decision_ref). The lifecycle is:</t>
+      <ol>
+        <li><strong>Decision:</strong> allowed, held, or denied, with reason codes and a digest of the rules that decided. A decision <bcp14>MAY</bcp14> carry an authority set (<xref target="authority"/>).</li>
+        <li><strong>Approval</strong> (optional): approved, rejected, or expired, for a held action, with approval evidence (<xref target="approval"/>).</li>
+        <li><strong>Execution:</strong> executed, failed, or refused. Refused means the action did not run because an authority it relied on changed before it committed (<xref target="recheck"/>). An executed statement <bcp14>SHOULD</bcp14> carry state commitments (<xref target="state"/>).</li>
+        <li><strong>Confirmation:</strong> confirmed or not_confirmed, from a read-only check of the system of record (<xref target="confirmation"/>).</li>
+      </ol>
+      <t>An Issuer <bcp14>SHOULD NOT</bcp14> execute an action whose decision could not be registered, and <bcp14>MUST NOT</bcp14> execute one whose authorities could not be checked again at commit (fail closed).</t>
+    </section>
+
+    <section anchor="authority">
+      <name>Authority Set</name>
+      <section anchor="authority-set">
+        <name>At Decision</name>
+        <t>A decision statement <bcp14>MAY</bcp14> carry "authorities", a non-empty array listing each authority the decision relied on:</t>
+        <sourcecode type="json"><![CDATA[
+"authorities": [
+  {
+    "type": "aauth",
+    "issuer": "https://auth.example",
+    "digest": "sha256:<hex of the artifact's bytes as received>",
+    "not_before": "2026-11-18T14:00:00Z",
+    "expires_at": "2026-11-18T14:15:00Z",
+    "checked_at": "2026-11-18T14:02:11Z",
+    "status": "valid"
+  }
+]
+]]></sourcecode>
+        <dl>
+          <dt>type:</dt><dd><bcp14>REQUIRED</bcp14>. The kind of artifact, for example "aauth", "oauth-rar", "session", "mandate", "sim-check". Verifiers treat unknown types as opaque.</dd>
+          <dt>issuer:</dt><dd><bcp14>REQUIRED</bcp14>. A stable identifier of the authority issuer, such as a URL. Not personal data.</dd>
+          <dt>key_thumbprint:</dt><dd><bcp14>OPTIONAL</bcp14>; <bcp14>REQUIRED</bcp14> for an authority whose answer the Issuer records as evidence (<xref target="recheck-evidence"/>). "sha256:" followed by the lower-case hexadecimal JWK SHA-256 Thumbprint <xref target="RFC7638"/> of the public key with which the authority issuer signs its answers. It does not show that the key belongs to the authority issuer, but it stops a different key from being substituted later. A key thumbprint is not personal data.</dd>
+          <dt>digest:</dt><dd><bcp14>REQUIRED</bcp14>. "sha256:" followed by the hexadecimal SHA-256 digest of the artifact's bytes exactly as received. The artifact itself is not in the statement.</dd>
+          <dt>not_before, expires_at:</dt><dd><bcp14>OPTIONAL</bcp14>. The artifact's own validity window.</dd>
+          <dt>checked_at:</dt><dd><bcp14>REQUIRED</bcp14>. When the Issuer checked the artifact.</dd>
+          <dt>status:</dt><dd><bcp14>REQUIRED</bcp14>. What the check found: "valid", "expired", "revoked", "invalid" or "unknown".</dd>
+        </dl>
+        <t>A decision with result allowed, and an approval with result approved, <bcp14>MUST NOT</bcp14> rely on an authority whose status is not "valid". An authority recorded as "valid" <bcp14>MUST</bcp14> be inside its validity window at its checked_at time. Because the decision statement is signed and registered, the set cannot be changed later without detection.</t>
+        <t>The authority set binds each artifact to the one action through the decision statement's instance commitment. An artifact that is reused for a different action appears in that action's own set, so reuse is visible to an auditor holding both.</t>
+      </section>
+
+      <section anchor="recheck">
+        <name>Re-check at Commit</name>
+        <t>Immediately before the action commits, the Issuer checks every authority in the set again (for example, by token introspection, a revocation list, a session lookup, or a call to the approval service) and records the result on the execution statement:</t>
+        <sourcecode type="json"><![CDATA[
+"authority_check": {
+  "checked_at": "2026-11-18T14:04:02Z",
+  "set_digest": "sha256:<hex>",
+  "result": "current"
+}
+]]></sourcecode>
+        <ul>
+          <li>set_digest is D({"v": 1, "purpose": "oar.authorities", "authorities": A}), where A is the authorities array of the nearest earlier statement of the same action that carries one. The re-check thereby names exactly the set it covers.</li>
+          <li>result "current" means every authority was still valid at checked_at. The execution result is then executed or failed.</li>
+          <li>result "changed" means at least one authority had expired, been revoked or become invalid. The action <bcp14>MUST NOT</bcp14> run; the execution result is refused, and the statement <bcp14>MAY</bcp14> carry "changes": an array of {"index", "status"} naming which authorities changed. The reason code is authority_revoked, authority_expired or authority_invalid.</li>
+          <li>An action whose decision carries an authority set <bcp14>MUST NOT</bcp14> be recorded as executed without an authority_check.</li>
+          <li>If an authority cannot be checked at commit, for example because its issuer cannot be reached, the action is refused with reason authority_invalid or system_unavailable.</li>
+        </ul>
+        <t>This document records what was checked, when, and with what result. It does not define how each kind of artifact is checked; that belongs to the protocol that issued it.</t>
+      </section>
+
+      <section anchor="recheck-evidence">
+        <name>Evidence from the Authority</name>
+        <t>Where an authority issuer answers the re-check with something verifiable, such as a signed token introspection response <xref target="RFC9701"/> or a signed status from an approval service, the Issuer <bcp14>SHOULD</bcp14> record it in the authority_check, so that the re-check does not rest on the Issuer's word alone:</t>
+        <sourcecode type="json"><![CDATA[
+"evidence": [
+  { "index": 0,
+    "format": "jwt-introspection",
+    "digest": "sha256:<hex of the answer's bytes as received>",
+    "id": "<optional identifier>" }
+]
+]]></sourcecode>
+        <t>index is the authority's position in the set, from 0. The Issuer <bcp14>MUST</bcp14> keep each answer so that it can be disclosed. So that the check below can be run years later without the authority issuer, the Issuer <bcp14>MUST</bcp14> also keep, with the disclosure values rather than in the statement:</t>
+        <ul>
+          <li>the authority artifact, since an answer such as an <xref target="RFC9701"/> introspection response does not carry the artifact's digest, and linking the answer to the set needs the artifact itself;</li>
+          <li>the authority issuer's public key, matching the key_thumbprint recorded for that authority. A key the Issuer keeps is the Issuer's own assertion; the thumbprint, fixed when the decision statement was registered, stops a different key from being substituted later;</li>
+          <li>a bound on the answer from a source that neither the authority issuer nor the Issuer controls, so that the answer's signature can be checked under <xref target="keys-time"/> after the authority issuer's key has been rotated, has expired or has been revoked.</li>
+        </ul>
+        <t>How long these are kept is set by the profile (<xref target="privacy"/>). A relying party holding an answer checks its digest; its signature by the authority issuer, under a key that matches key_thumbprint and that <xref target="keys-time"/> accepts; that it concerns the artifact whose digest is in the set; and that it was made close to checked_at. The last checks that the answer belongs to this re-check; it is not a check of the key.</t>
+      </section>
+
+      <section anchor="precedence">
+        <name>Several Authorities</name>
+        <t>An action can rely on several authorities at once, for example a delegated token and an outside approval. When they disagree, which one prevails is the receiving party's policy. The statements show each authority, its status at decision and at commit, and the result, so the policy that was applied can be checked afterwards. A conflict that the policy did not allow is recorded with reason code authority_conflict.</t>
+      </section>
+    </section>
+
+    <section anchor="approval">
+      <name>Approval Evidence</name>
+      <t>An approval statement records a person's decision on a held action: the method ("passkey", "external", "button" or "standing_mandate"), a stable approver reference (not an email address), and the time.</t>
+
+      <section anchor="display">
+        <name>What the Approver Was Shown</name>
+        <t>The Issuer <bcp14>MAY</bcp14> commit to the text and values displayed to the approver, for example {"text": "Pay $48,000.00 to payee P-1002", "amountCents": 4800000, "payee": "P-1002"}, and carry the commitment as display_commitment. Payment rules that require dynamic linking ask for this: the payer is made aware of the amount and the payee, and any change to either invalidates the authentication.</t>
+      </section>
+
+      <section anchor="binding">
+        <name>Approval Binding</name>
+        <t>Before asking the approver, the Issuer computes:</t>
+        <sourcecode type="pseudocode"><![CDATA[
+binding = D({
+  "v": 2,
+  "purpose": "oar.approval",
+  "action_id": <identifier of the held decision statement>,
+  "instance_commitment": <the action's instance commitment>,
+  "display_commitment": <display_commitment, or null>,
+  "nonce": <32 random bytes, lower-case hex>,
+  "decision": "approve" | "reject"      (only when the
+                                         approver's device signs
+                                         the decision)
+})
+]]></sourcecode>
+        <t>and records binding = {"v": 2, "nonce", "decision" (when present), "digest": binding} in the approval statement. A nonce <bcp14>MUST NOT</bcp14> be reused, and a binding is valid for one approval statement only.</t>
+        <dl>
+          <dt>Passkey:</dt><dd>The WebAuthn <xref target="WEBAUTHN"/> challenge is the 32 bytes of the binding digest, base64url-encoded, with one challenge per decision. The Issuer <bcp14>MUST</bcp14> verify the assertion (origin, relying party identifier, user verification, signature counter) before recording the decision, <bcp14>MUST</bcp14> keep the full assertion so that it can be disclosed, and records its digest. A verifier given the assertion and the approver's credential public key can check that the approver's authenticator signed this decision on this action instance, as displayed.</dd>
+          <dt>External:</dt><dd>A bank app, a SIM or device check, a digital identity wallet or another service confirms the approver. The Issuer sends the binding digest to the service, which <bcp14>SHOULD</bcp14> include it in its proof. The statement <bcp14>MUST</bcp14> carry the binding and evidence = {"provider", "format", "digest", "id" (optional)}, where digest is the SHA-256 digest of the proof's bytes exactly as received. The Issuer <bcp14>MUST</bcp14> keep the proof so that it can be disclosed.</dd>
+          <dt>Button:</dt><dd>A decision made in an authenticated session without an authenticator assertion. Verifiers <bcp14>SHOULD</bcp14> treat it as weaker evidence.</dd>
+        </dl>
+        <t>Every verifier recomputes the binding. An Issuer then cannot record a binding made for another action, change what the approver was shown after the fact, or record "approved" where the approver's device signed a rejection, without verification failing.</t>
+      </section>
+
+      <section anchor="matches-approval">
+        <name>Execution Matches Approval</name>
+        <t>The binding covers the action's instance commitment, so what was approved is fixed. What ran must be checked against it.</t>
+        <ul>
+          <li>The execution and confirmation statements of an approved action <bcp14>SHOULD</bcp14> carry the instance commitment named in the approval binding, unchanged. A verifier then checks that the values are equal.</li>
+          <li>Where a statement carries a fresh commitment (a new salt), a verifier given disclosures of both checks that they open to the same type, parameters and idempotency key. A verifier not given them reports that the match was not checked; it does not report a pass.</li>
+          <li>Where the confirmation's read of the system of record shows a change that differs from the approved instance, for example a different amount or payee, the confirmation result is not_confirmed with reason outcome_differs_from_approval.</li>
+        </ul>
+        <t>This check runs within the statements of one action. Comparing an approval with a record made in another format, for example a settlement recorded by the party that moved the money, is not defined here (<xref target="open"/>).</t>
+      </section>
+    </section>
+
+    <section anchor="outcome">
+      <name>Outcome Evidence</name>
+      <section anchor="state">
+        <name>State Commitments on Execution</name>
+        <t>An execution statement <bcp14>SHOULD</bcp14> carry commitments to the affected state read just before and just after the change, and to the system's identifier for what changed:</t>
+        <sourcecode type="json"><![CDATA[
+"state_before_commitment": "<C(state read just before)>",
+"state_after_commitment":  "<C(state read just after)>",
+"target_ref_commitment":   "<C(identifier of what changed)>"
+]]></sourcecode>
+        <t>The state is the minimal projection of the system of record that the action type changes. For example: a payout, the payee and the amount paid; a change of payee bank details, the payee's account reference; an account recovery, the account's sign-in methods; a database delete, the row count and primary keys. Profiles <bcp14>SHOULD</bcp14> document a projection per action type.</t>
+      </section>
+
+      <section anchor="confirmation">
+        <name>Outcome Confirmation</name>
+        <t>After execution, the Issuer (or another party with read access) reads the system of record, read-only, and registers a confirmation statement whose result is confirmed, or not_confirmed with reason outcome_missing, outcome_mismatch or outcome_differs_from_approval (<xref target="matches-approval"/>). A not_confirmed result <bcp14>MUST</bcp14> be registered as well. A missing confirmation is itself a signal, and verifiers <bcp14>SHOULD</bcp14> report it.</t>
+      </section>
+
+      <section anchor="classes">
+        <name>Outcome Classes</name>
+        <t>So that a relying party can act on an outcome without being given any value, verifiers <bcp14>SHOULD</bcp14> report each action in one of three classes:</t>
+        <dl>
+          <dt>committed:</dt><dd>The outcome is confirmed: the action ran and the system of record shows the change.</dd>
+          <dt>refused:</dt><dd>The outcome is denied, rejected, expired or refused: the action did not run, and the statements show why.</dd>
+          <dt>unresolved:</dt><dd>Any other outcome: held, approved without a recorded execution, failed, executed without confirmation, or not_confirmed.</dd>
+        </dl>
+        <t>Only committed means the change is known to have happened. A relying party <bcp14>SHOULD</bcp14> treat unresolved as not done until a later statement resolves it.</t>
+      </section>
+    </section>
+
+    <section anchor="reasons">
+      <name>Reason Codes</name>
+      <t>Statements carry short, stable reason codes. Verifiers <bcp14>MUST</bcp14> treat unknown codes as opaque. Where one of the following fits, Issuers <bcp14>SHOULD</bcp14> use it, so that statements from different systems read the same way:</t>
+      <dl>
+        <dt>new_payee:</dt><dd>The payment goes to a payee not paid before.</dd>
+        <dt>payee_details_changed:</dt><dd>The action changes a payee's bank or payout details.</dd>
+        <dt>identity_change_requires_approval:</dt><dd>The action changes who controls an account (an email address, a phone number, a sign-in method).</dd>
+        <dt>velocity_exceeded:</dt><dd>Too many actions of this kind in a short period.</dd>
+        <dt>system_unavailable:</dt><dd>A check, the Transparency Service or an approval service could not be reached, so the action did not run.</dd>
+        <dt>rules_changed_since_decision:</dt><dd>The rules changed between decision and execution.</dd>
+        <dt>outcome_differs_from_approval:</dt><dd>What changed differs from what the person approved.</dd>
+        <dt>authority_revoked, authority_expired, authority_invalid:</dt><dd>An authority changed before the action committed, so it did not run.</dd>
+        <dt>authority_conflict:</dt><dd>Authorities the action relied on disagreed, and the receiving party's policy did not allow the action.</dd>
+      </dl>
+    </section>
+
+    <section anchor="verification">
+      <name>Verification</name>
+      <section anchor="verification-steps">
+      <name>Steps</name>
+      <t>In addition to checking each statement's signature, under a key and at a time that <xref target="keys-time"/> accepts, and its Receipt (or its coverage by a signed checkpoint, <xref target="logs"/>), a verifier:</t>
+      <ol>
+        <li>Groups the statements of each action by following the reference to the previous statement back to the decision.</li>
+        <li>Given disclosures, checks each commitment.</li>
+        <li>For each approval carrying a binding, or with method external: checks that the binding version is 2, the nonce is 64 lower-case hexadecimal characters, and recomputing the binding from the held decision's identifier, the instance commitment, the display commitment, the nonce and the decision gives the recorded digest; that a signed "approve" is recorded as approved and a signed "reject" as rejected; and that an external approval carries evidence with a provider, a format and a SHA-256 digest. Given the assertion or proof, it also checks that it confirms the binding.</li>
+        <li>For each statement carrying an authority set: checks that every entry is well formed; that no entry recorded as valid was outside its validity window at its checked_at time; and that an allowed or approved result relies only on valid entries.</li>
+        <li>For each execution statement carrying an authority_check: checks that an earlier statement of the action carries an authority set; that recomputing its set digest gives set_digest; that a "current" check names no authority that had expired by its checked_at time and is not on a refused statement; and that a "changed" check is on a refused statement; and that each evidence entry names an authority in the set and carries a format and a SHA-256 digest. An executed statement whose action carries an authority set but no authority_check fails.</li>
+        <li>For each approved action: checks that its execution and confirmation statements match the approved instance (<xref target="matches-approval"/>).</li>
+        <li>Reports each action's outcome and outcome class.</li>
+      </ol>
+      <t>Given an authority artifact, a relying party can check that its digest appears in the action's set, and so that the action relied on that artifact and on no other of its kind unless also listed.</t>
+      </section>
+
+      <section anchor="keys-time">
+        <name>Keys and Time</name>
+        <t>The key and the time used to check a signature do not come from the signer. This applies to every key involved: the Issuer's, the sealing service's and each authority issuer's. This document states the requirement; it does not define a mechanism for recording key state, and a verifier's trust policy or any other record that meets the requirement can be used.</t>
+        <dl>
+          <dt>Key:</dt><dd>
+            <t>A verifier <bcp14>MUST</bcp14> resolve each signing key against a source independent of the record, such as a key the verifier has pinned or a record of key state. A key carried in the record, or obtained only from the signer, shows only that someone signed. The source's history <bcp14>MUST</bcp14> be append-only, with positions or times the signer does not control, so that a replaced key cannot be backdated.</t>
+            <t>A successor key <bcp14>MUST NOT</bcp14> be accepted on the authorization of the key it replaces alone: a compromised key could otherwise rotate to an attacker's key. The successor is recorded in a record of key state, authorized by a party that the verifier's trust policy names. One example is a chain of pinned keys recorded in a public transparency log, in which each entry references the entry it replaces at a higher position, with positions taken from signed checkpoints and the log checked as <xref target="logs"/> describes.</t></dd>
+          <dt>Order:</dt><dd>
+            <t>A verifier accepts a signature only if the signed bytes are shown to have existed before the key ceased to be valid: before any rotation or revocation of the key was recorded in a record of key state, and before the key's expiry. A bound on a revocation shows only that the revocation existed by some point; it says nothing about the key before then. What shows that the key was still valid is that no rotation or revocation had yet been recorded.</t>
+            <ul>
+              <li>Where the bound on the signed bytes and the recording of the key's end are in the same ordered record, the verifier compares positions, taken from signed checkpoints and not from a Receipt's leaf index (<xref target="RFC9942"/>, <xref target="EID9316"/>).</li>
+              <li>Where they come from different sources, the verifier compares times. It applies a tolerance, and reports the tolerance it used in its result. Where either time is a Bitcoin block's declared time, the tolerance is no smaller than the limits consensus places on that value: above the median of the declared times of the eleven preceding blocks, and no more than about two hours ahead of the clocks of the nodes that accepted the block (<xref target="I-D.fassbender-scitt-time-anchor"/>, Section 3.6.2). A block's declared time is set by its miner and can be earlier than its parent's.</li>
+              <li>Expiry is a declared time, so a key's expiry is always compared as a time.</li>
+            </ul></dd>
+          <dt>Rotations and revocations:</dt><dd>A record of key state is only as good as the key holder's inability to withhold or delay entries in it. Recording rotations and revocations as statements in the same log as the records they govern meets this requirement only where that log is itself independent or witnessed. A declared maximum interval between a record and its anchoring is checkable only where the declaration sits earlier in the same log than the records it governs.</dd>
+          <dt>checked_at:</dt><dd>checked_at remains a claim of the Issuer and the sealing service. It is used only for the window checks in steps 4 and 5 of <xref target="verification-steps"/>, and not to select a key.</dd>
+        </dl>
+      </section>
+
+      <section anchor="logs">
+        <name>Logs, Chains and Checkpoints</name>
+        <ul>
+          <li>A block header or a log entry is an input like any other. A verifier checks it against its own validated view of the chain or log, for example by validating the chain itself, or by checking a log's consistency across signed tree heads it has observed. A header or entry taken from an explorer or a single API is that service's report of the chain or log, and puts a third party back in the path. A verifier that cannot establish a validated view reports the bound as unverifiable, not as valid.</li>
+          <li>A public-chain proof that carries only a calendar attestation, and is not yet included in a block, gives no bound.</li>
+          <li>A position used for ordering is taken from a signed checkpoint, not from a Receipt's leaf index.</li>
+          <li>For a complete set of records, an outside timestamp on a checkpoint passes only if the records recompute that checkpoint's head_digest (<xref target="sealing"/>). A valid timestamp token over a checkpoint that the records do not recompute fails the timestamp check.</li>
+          <li>For a partial set, the verifier cannot recompute the head. For each record in the set, checkpoint coverage passes only if the record's seal is valid and its sequence number is no greater than the checkpoint's count, and otherwise fails. A chain link to a record not in the set is reported as not checked, rather than as failed. An outside timestamp is checked against the checkpoint it covers, without comparing heads.</li>
+        </ul>
+      </section>
+    </section>
+
+    <section anchor="registration">
+      <name>Registration with a Transparency Service</name>
+      <t>As implemented (<xref target="impl"/>), the statements defined here are JSON objects signed with Ed25519, and so are not yet Signed Statements in the sense of <xref target="RFC9943"/>, which are COSE_Sign1. A future profile <bcp14>SHOULD</bcp14> define a COSE_Sign1 encoding of them and a SCITT registration policy, in coordination with the agent action profiles cited above. They <bcp14>SHOULD</bcp14> be registered with the same Transparency Service, or covered by the same log, as the action statements they extend, so that one inclusion proof or checkpoint covers the whole lifecycle of an action.</t>
+
+      <section anchor="external-ref">
+        <name>Adding Evidence to Another Receipt</name>
+        <t>Where an action is already recorded in another receipt format, the Issuer carries the fields defined here in statements that reference that receipt by digest, rather than replacing it. This is the normative way for these fields to compose with another agent action profile. The decision statement carries:</t>
+        <sourcecode type="json"><![CDATA[
+"external_ref": {
+  "format": "<identifier of the other receipt's format>",
+  "digest": "sha256:<hex>",
+  "id": "<the other receipt's identifier, optional>"
+}
+]]></sourcecode>
+        <t>For a format whose signature covers a separate payload, such as COSE_Sign1, digest is the SHA-256 digest of the payload bytes exactly as issued, so that the value stays the same if the envelope is re-encoded while the payload bytes do not change. For any other format, digest is the SHA-256 digest of the receipt's bytes exactly as issued. format identifies which applies. A verifier holding the other receipt checks that its digest matches.</t>
+      </section>
+
+      <section anchor="base">
+        <name>What This Document Needs from a Base Profile</name>
+        <t>No agent action profile is yet a working group document. Whichever profile these fields extend, this document needs it to provide:</t>
+        <ul>
+          <li>a signed statement for each step of an action;</li>
+          <li>an identifier for a statement that decision_ref and the approval binding (<xref target="binding"/>) can name;</li>
+          <li>an action instance (type, parameters and idempotency key) to which the instance commitment can be made.</li>
+        </ul>
+      </section>
+
+      <section anchor="sealing">
+        <name>Sealing Service, Log and Checkpoints</name>
+        <t>An implementation can have a separately operated sealing service countersign each statement and keep a hash-chained log of what it sealed. A checkpoint is the sealing service's signature over the state of its log. A checkpoint is not an <xref target="RFC9943"/> Receipt: it is signed by the sealing service, and it covers the log as a whole rather than proving one statement's inclusion in a Merkle tree. The two are kept apart in <xref target="verification"/> and in the mapping table (<xref target="mapping"/>). The constructions are as follows; every signature is Ed25519 <xref target="RFC8032"/> over the UTF-8 bytes of the JCS <xref target="RFC8785"/> serialization of the value shown, encoded as lower-case hexadecimal.</t>
+        <dl>
+          <dt>Statement signature:</dt><dd>The Issuer signs the statement's payload. D(payload) is the statement's digest.</dd>
+          <dt>Seal:</dt><dd>The sealing service assigns the next sequence number seq, starting at 1, and signs {"digest": D(payload), "seq": seq, "sealed_at": t}, where t is an <xref target="RFC3339"/> time. The Issuer sends D(payload) only.</dd>
+          <dt>Log entry:</dt><dd>The statement's entry in the log is the seal's {"digest", "seq", "sealed_at"}. The log head after entry n is head_n = D({"prev": head_(n-1), "digest": D(payload), "seq": n, "sealed_at": t}), with "prev" null for the first entry. This is how a statement's bytes map to its log entry: a verifier holding the statement and its seal computes its entry without help from the operator.</dd>
+          <dt>Checkpoint:</dt><dd>The sealing service signs {"count": n, "head_digest": head_n, "at": t}, and publishes it with its key identifier (sealer_kid) and the signature (sig). The log size, count, is inside the signed data.</dd>
+          <dt>Chain of an agent's statements:</dt><dd>Each statement after an agent's first carries D of the agent's previous statement as a whole: its payload, its signature and its seal, if it has one.</dd>
+          <dt>Outside timestamp:</dt><dd>A checkpoint can carry an <xref target="RFC3161"/> timestamp whose message imprint is the SHA-256 digest of the JCS serialization of the signed checkpoint, {"count", "head_digest", "at", "sealer_kid", "sig"}, so that the timestamp also covers the sealing service's signature. The timestamp is not covered by that signature; the token is its own proof.</dd>
+        </dl>
+        <t>A statement inherits a bound placed on a checkpoint only if the verifier can recompute the log from the statement's entry to the anchored head_digest. In a hash-chained log this needs every entry from the statement's up to the checkpoint's count, so its cost grows with the number of later entries, unlike a Merkle inclusion proof <xref target="RFC9942"/>. A statement <bcp14>MAY</bcp14> also carry, alongside its Receipt or its checkpoint coverage, an outside proof of a bound on its own digest.</t>
+        <t>A verifier given a subset of the statements can detect omissions only up to the latest checkpoint, and only where it takes the log size from signed data.</t>
+      </section>
+    </section>
+
+    <section anchor="impl">
+      <name>Implementation Status</name>
+      <t>Note to the RFC Editor: please remove this section before publication, as described in <xref target="RFC7942"/>.</t>
+      <t>The Open Action Record (OAR) format <xref target="OAR"/> implements every construction of -00 of this document, with JSON statements, JCS canonicalization <xref target="RFC8785"/>, Ed25519 <xref target="RFC8032"/> signatures, optional countersignatures from a separately operated sealing service over a hash-chained log with signed checkpoints, and optional <xref target="RFC3161"/> timestamps on those checkpoints. The constructions added in this revision are not yet implemented; they are listed below as planned.</t>
+      <ul>
+        <li>Organization: the Open Action Record project, https://github.com/openactionrecord/oar. Code licensed Apache 2.0; specification licensed CC BY 4.0.</li>
+        <li>Implementations: a TypeScript reference verifier and recorder; a standalone verifier in plain JavaScript on WebCrypto that runs offline in a browser; a Python verifier and recorder.</li>
+        <li>Test vectors: published in the repository, including an outside approval, an approval whose recorded decision was flipped (must fail), an authority that stayed current (passes, committed), an authority revoked before commit (passes, refused), a re-check carrying the authority's signed answer (passes), an execution without a re-check (must fail), a re-check that calls an expired authority current (must fail), and re-check evidence that names an authority outside the set (must fail). There are 24 cases: 18 in the main set and 6 in a compatibility set. All three verifiers agree on every vector.</li>
+        <li>Independent checker: a checker written by another implementer from the text of -00 and the vector data alone, without the repository's code, was run against the vectors. It matched all 24 cases in result, failed checks and level. Two matched only under readings that -00 left open; this revision settles both (<xref target="logs"/>).</li>
+        <li>Planned for the next release: the key_thumbprint member (<xref target="authority-set"/>); the order rule of <xref target="keys-time"/>, with the tolerance reported in the verifier's result; the reason outcome_differs_from_approval on confirmation statements; negative vectors for an approval signed only by a key carried in the record, and for a signature whose bytes are not shown to have existed before its key's revocation was recorded; vectors for inputs on which JCS implementations are known to disagree, from the agent evidence matrix <xref target="AEM"/>; the check that execution matches approval (<xref target="matches-approval"/>); and the renaming of the record field principal to decided_by.</li>
+        <li>Maturity: early; draft specification, public since November 2026.</li>
+        <li>Contact: issues and discussions in the repository above.</li>
+      </ul>
+    </section>
+
+    <section anchor="open">
+      <name>Open Questions</name>
+      <t>The author would welcome discussion of the following, ahead of a next revision:</t>
+      <ol>
+        <li><strong>Delegation across agents.</strong> When one agent hands a task to another, how the authority set should record each hop and the narrowing of rights at each step, in line with the delegation models of <xref target="I-D.hardt-oauth-aauth-protocol"/> and OAuth token exchange.</li>
+        <li><strong>COSE encoding and registration.</strong> A COSE_Sign1 encoding of these statements and a registration policy for a SCITT Transparency Service, so that they can be registered alongside other agent action profiles.</li>
+        <li><strong>Evidence formats.</strong> Which authority answers are common enough to name (for example <xref target="RFC9701"/> introspection responses), and whether the re-check should be made by the authority issuer directly.</li>
+        <li><strong>Precedence.</strong> Whether a common way to state which authority prevails is useful, or whether recording the receiving party's policy by digest, as now, is enough.</li>
+        <li><strong>Common layer.</strong> The agent action drafts overlap, and their authors are working towards one common document. The fields defined here are offered as input to it, carried as an extension by reference (<xref target="external-ref"/>) until it exists. Three things are expected to come from that layer rather than from this document: a check that compares records made in different formats, for example an approval against a settlement recorded by the party that moved the money; references to the inputs an agent relied on; and one terminology for words the drafts now use differently.</li>
+      </ol>
+    </section>
+
+    <section anchor="security">
+      <name>Security Considerations</name>
+      <dl>
+        <dt>Window between re-check and commit:</dt><dd>The re-check narrows, but does not close, the window in which a revoked authority can still be used: the time between authority_check.checked_at and the commit. Issuers <bcp14>SHOULD</bcp14> keep it short and record the re-check as close to the commit as their systems allow. Where the system of record supports it, the re-check and the commit <bcp14>SHOULD</bcp14> be made atomic.</dd>
+        <dt>Trust in recorded statuses:</dt><dd>Statements carry digests of authority artifacts and the Issuer's record of their status, not the artifacts. A relying party can check that a given artifact is the one relied on. Without evidence from the authority (<xref target="recheck-evidence"/>), it trusts the Issuer's report of each check; with it, the re-check can be verified against the authority issuer's own signed answer.</dd>
+        <dt>Approval binding:</dt><dd>Without the binding, an authenticator assertion or an outside approval proves only that the approver authenticated, not what they approved. The display commitment prevents an Issuer from claiming afterwards that the approver saw different details.</dd>
+        <dt>State reads:</dt><dd>The before and after reads are made by the Issuer. A compromised Issuer could record false state. The outcome confirmation, reproducible by any party with read access to the system of record, limits this; profiles <bcp14>MAY</bcp14> have the confirmation made by another party.</dd>
+        <dt>Same operator:</dt><dd>A sealing service run by the same organization as the Issuer protects against changes by others, but not against the operator holding both keys. Countersignatures or timestamps from another party give stronger assurance.</dd>
+        <dt>Withholding:</dt><dd>A verifier given a subset of statements can detect omissions only up to the latest checkpoint, and only where it takes the log size from signed data.</dd>
+        <dt>Time:</dt><dd>Times are claims of the Issuer and the sealing service. Outside timestamps <xref target="RFC3161"/> bound them from above. checked_at is only as strong as its time source.</dd>
+        <dt>Limits of the key and time rule:</dt><dd>Under <xref target="keys-time"/>, a forgery made between a key's compromise and the recording of its revocation still passes, and an honest statement whose bound comes after its key's end was recorded fails. The first window is the time to detect the compromise plus the delay before the revocation is recorded; no anchoring interval shortens it.</dd>
+        <dt>Independent operators:</dt><dd>Records held by another operator count towards a bound only when they are sealed in that operator's log and the verifier can check an inclusion proof to a signed checkpoint. Matching records on two operators' pages do not, by themselves, show that the operators are independent.</dd>
+        <dt>Mechanisms:</dt><dd>This document requires the property in <xref target="keys-time"/> and leaves the mechanism open. Each mechanism has its own trust assumption. An <xref target="RFC3161"/> timestamp trusts one time-stamping authority, whose key must remain verifiable and uncompromised. Anchoring in a public chain trusts no single party, but depends on that chain and on the verifier's validated view of it (<xref target="logs"/>), and gives its bound only after a delay; <xref target="I-D.fassbender-scitt-time-anchor"/> describes one such profile, with the block height as its normative value and the block time as informative only.</dd>
+      </dl>
+    </section>
+
+    <section anchor="privacy">
+      <name>Privacy Considerations</name>
+      <t>All values are committed with fresh salts. Authority sets carry digests and issuer identifiers, not tokens, which may contain personal data and <bcp14>SHOULD</bcp14> be disclosed only to parties that need them. Approver references are stable identifiers, not personal data in clear. Assertions and outside approval proofs may contain personal data and <bcp14>SHOULD</bcp14> be disclosed only to verifiers that need them. Erasure is achieved by deleting the openings of commitments, not the statements (<xref target="commitments"/>).</t>
+      <t>The authority artifacts, keys and bounds kept under <xref target="recheck-evidence"/> are stored with the disclosure values. A profile <bcp14>MUST</bcp14> state how long they are kept, and the period <bcp14>MUST</bcp14> cover the time during which the statements may be relied on, for example a dispute window. After that period they can be erased like any other opening: the statements still verify, while the check in <xref target="recheck-evidence"/> can no longer be run.</t>
+    </section>
+
+    <section anchor="iana">
+      <name>IANA Considerations</name>
+      <t>This document has no IANA actions. A future revision may register statement content types, authority types and reason codes.</t>
+    </section>
+  </middle>
+
+  <back>
+    <references>
+      <name>References</name>
+      <references>
+        <name>Normative References</name>
+        <reference anchor="RFC2119" target="https://www.rfc-editor.org/info/rfc2119">
+          <front>
+            <title>Key words for use in RFCs to Indicate Requirement Levels</title>
+            <author initials="S." surname="Bradner" fullname="S. Bradner"/>
+            <date year="1997" month="March"/>
+          </front>
+          <seriesInfo name="BCP" value="14"/>
+          <seriesInfo name="RFC" value="2119"/>
+          <seriesInfo name="DOI" value="10.17487/RFC2119"/>
+        </reference>
+        <reference anchor="RFC8174" target="https://www.rfc-editor.org/info/rfc8174">
+          <front>
+            <title>Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words</title>
+            <author initials="B." surname="Leiba" fullname="B. Leiba"/>
+            <date year="2017" month="May"/>
+          </front>
+          <seriesInfo name="BCP" value="14"/>
+          <seriesInfo name="RFC" value="8174"/>
+          <seriesInfo name="DOI" value="10.17487/RFC8174"/>
+        </reference>
+        <reference anchor="RFC3339" target="https://www.rfc-editor.org/info/rfc3339">
+          <front>
+            <title>Date and Time on the Internet: Timestamps</title>
+            <author initials="G." surname="Klyne" fullname="G. Klyne"/>
+            <author initials="C." surname="Newman" fullname="C. Newman"/>
+            <date year="2002" month="July"/>
+          </front>
+          <seriesInfo name="RFC" value="3339"/>
+          <seriesInfo name="DOI" value="10.17487/RFC3339"/>
+        </reference>
+        <reference anchor="RFC8032" target="https://www.rfc-editor.org/info/rfc8032">
+          <front>
+            <title>Edwards-Curve Digital Signature Algorithm (EdDSA)</title>
+            <author initials="S." surname="Josefsson" fullname="S. Josefsson"/>
+            <author initials="I." surname="Liusvaara" fullname="I. Liusvaara"/>
+            <date year="2017" month="January"/>
+          </front>
+          <seriesInfo name="RFC" value="8032"/>
+          <seriesInfo name="DOI" value="10.17487/RFC8032"/>
+        </reference>
+        <reference anchor="RFC8785" target="https://www.rfc-editor.org/info/rfc8785">
+          <front>
+            <title>JSON Canonicalization Scheme (JCS)</title>
+            <author initials="A." surname="Rundgren" fullname="A. Rundgren"/>
+            <author initials="B." surname="Jordan" fullname="B. Jordan"/>
+            <author initials="S." surname="Erdtman" fullname="S. Erdtman"/>
+            <date year="2020" month="June"/>
+          </front>
+          <seriesInfo name="RFC" value="8785"/>
+          <seriesInfo name="DOI" value="10.17487/RFC8785"/>
+        </reference>
+        <reference anchor="RFC9943" target="https://www.rfc-editor.org/info/rfc9943">
+          <front>
+            <title>An Architecture for Trustworthy and Transparent Digital Supply Chains</title>
+            <author initials="H." surname="Birkholz" fullname="H. Birkholz"/>
+            <author initials="A." surname="Delignat-Lavaud" fullname="A. Delignat-Lavaud"/>
+            <author initials="C." surname="Fournet" fullname="C. Fournet"/>
+            <author initials="Y." surname="Deshpande" fullname="Y. Deshpande"/>
+            <author initials="S." surname="Lasker" fullname="S. Lasker"/>
+            <date year="2026" month="June"/>
+          </front>
+          <seriesInfo name="RFC" value="9943"/>
+          <seriesInfo name="DOI" value="10.17487/RFC9943"/>
+        </reference>
+        <reference anchor="RFC7638" target="https://www.rfc-editor.org/info/rfc7638">
+          <front>
+            <title>JSON Web Key (JWK) Thumbprint</title>
+            <author initials="M." surname="Jones" fullname="M. Jones"/>
+            <author initials="N." surname="Sakimura" fullname="N. Sakimura"/>
+            <date year="2015" month="September"/>
+          </front>
+          <seriesInfo name="RFC" value="7638"/>
+          <seriesInfo name="DOI" value="10.17487/RFC7638"/>
+        </reference>
+        <reference anchor="WEBAUTHN" target="https://www.w3.org/TR/webauthn-3/">
+          <front>
+            <title>Web Authentication: An API for accessing Public Key Credentials, Level 3</title>
+            <author><organization>W3C</organization></author>
+          </front>
+        </reference>
+      </references>
+      <references>
+        <name>Informative References</name>
+        <reference anchor="RFC3161" target="https://www.rfc-editor.org/info/rfc3161">
+          <front>
+            <title>Internet X.509 Public Key Infrastructure Time-Stamp Protocol (TSP)</title>
+            <author initials="C." surname="Adams" fullname="C. Adams"/>
+            <author initials="P." surname="Cain" fullname="P. Cain"/>
+            <author initials="D." surname="Pinkas" fullname="D. Pinkas"/>
+            <author initials="R." surname="Zuccherato" fullname="R. Zuccherato"/>
+            <date year="2001" month="August"/>
+          </front>
+          <seriesInfo name="RFC" value="3161"/>
+          <seriesInfo name="DOI" value="10.17487/RFC3161"/>
+        </reference>
+        <reference anchor="RFC7942" target="https://www.rfc-editor.org/info/rfc7942">
+          <front>
+            <title>Improving Awareness of Running Code: The Implementation Status Section</title>
+            <author initials="Y." surname="Sheffer" fullname="Y. Sheffer"/>
+            <author initials="A." surname="Farrel" fullname="A. Farrel"/>
+            <date year="2016" month="July"/>
+          </front>
+          <seriesInfo name="BCP" value="205"/>
+          <seriesInfo name="RFC" value="7942"/>
+          <seriesInfo name="DOI" value="10.17487/RFC7942"/>
+        </reference>
+        <reference anchor="RFC9701" target="https://www.rfc-editor.org/info/rfc9701">
+          <front>
+            <title>JSON Web Token (JWT) Response for OAuth Token Introspection</title>
+            <author initials="T." surname="Lodderstedt" fullname="T. Lodderstedt" role="editor"/>
+            <author initials="V." surname="Dzhuvinov" fullname="V. Dzhuvinov"/>
+            <date year="2025" month="January"/>
+          </front>
+          <seriesInfo name="RFC" value="9701"/>
+          <seriesInfo name="DOI" value="10.17487/RFC9701"/>
+        </reference>
+        <reference anchor="RFC9396" target="https://www.rfc-editor.org/info/rfc9396">
+          <front>
+            <title>OAuth 2.0 Rich Authorization Requests</title>
+            <author initials="T." surname="Lodderstedt" fullname="T. Lodderstedt"/>
+            <author initials="J." surname="Richer" fullname="J. Richer"/>
+            <author initials="B." surname="Campbell" fullname="B. Campbell"/>
+            <date year="2023" month="May"/>
+          </front>
+          <seriesInfo name="RFC" value="9396"/>
+          <seriesInfo name="DOI" value="10.17487/RFC9396"/>
+        </reference>
+        <reference anchor="I-D.noa-scitt-ai-agent-receipt" target="https://datatracker.ietf.org/doc/draft-noa-scitt-ai-agent-receipt/">
+          <front>
+            <title>A SCITT Profile for AI-Agent Action Receipts</title>
+            <author initials="T." surname="Toraman" fullname="Tora Toraman"/>
+            <date year="2026" month="August"/>
+          </front>
+          <seriesInfo name="Internet-Draft" value="draft-noa-scitt-ai-agent-receipt-01"/>
+        </reference>
+        <reference anchor="I-D.mih-scitt-agent-action-capsule" target="https://datatracker.ietf.org/doc/draft-mih-scitt-agent-action-capsule/">
+          <front>
+            <title>An Agent Action Capsule Profile for SCITT</title>
+            <author initials="S." surname="Mih" fullname="Steven Mih"/>
+            <date year="2026" month="September"/>
+          </front>
+          <seriesInfo name="Internet-Draft" value="draft-mih-scitt-agent-action-capsule-05"/>
+        </reference>
+        <reference anchor="I-D.farley-acta-signed-receipts" target="https://datatracker.ietf.org/doc/draft-farley-acta-signed-receipts/">
+          <front>
+            <title>Signed Decision Receipts for Machine-to-Machine Access Control</title>
+            <author/>
+            <date year="2026" month="September"/>
+          </front>
+          <seriesInfo name="Internet-Draft" value="draft-farley-acta-signed-receipts-03"/>
+        </reference>
+        <reference anchor="I-D.hardt-oauth-aauth-protocol" target="https://datatracker.ietf.org/doc/draft-hardt-oauth-aauth-protocol/">
+          <front>
+            <title>AAuth Protocol</title>
+            <author initials="D." surname="Hardt" fullname="Dick Hardt"/>
+            <date year="2026" month="September"/>
+          </front>
+          <seriesInfo name="Internet-Draft" value="draft-hardt-oauth-aauth-protocol-11"/>
+        </reference>
+        <reference anchor="RFC9942" target="https://www.rfc-editor.org/info/rfc9942">
+          <front>
+            <title>CBOR Object Signing and Encryption (COSE) Receipts</title>
+            <author initials="O." surname="Steele" fullname="O. Steele"/>
+            <author initials="H." surname="Birkholz" fullname="H. Birkholz"/>
+            <author initials="A." surname="Delignat-Lavaud" fullname="A. Delignat-Lavaud"/>
+            <author initials="C." surname="Fournet" fullname="C. Fournet"/>
+            <date year="2026" month="June"/>
+          </front>
+          <seriesInfo name="RFC" value="9942"/>
+          <seriesInfo name="DOI" value="10.17487/RFC9942"/>
+        </reference>
+        <reference anchor="EID9316" target="https://www.rfc-editor.org/errata/eid9316">
+          <front>
+            <title>RFC 9942, Erratum ID 9316</title>
+            <author><organization>RFC Errata</organization></author>
+          </front>
+        </reference>
+        <reference anchor="I-D.fassbender-scitt-time-anchor" target="https://datatracker.ietf.org/doc/draft-fassbender-scitt-time-anchor/">
+          <front>
+            <title>Umarise's Bitcoin-Anchored Temporal Proofs</title>
+            <author initials="J." surname="Fassbender" fullname="Jonna Fassbender"/>
+            <date year="2026" month="October"/>
+          </front>
+          <seriesInfo name="Internet-Draft" value="draft-fassbender-scitt-time-anchor-08"/>
+        </reference>
+        <reference anchor="AEM" target="https://github.com/probityai/agent-evidence-matrix">
+          <front>
+            <title>agent-evidence-matrix</title>
+            <author><organization>probityai</organization></author>
+          </front>
+        </reference>
+        <reference anchor="OAR" target="https://github.com/openactionrecord/oar">
+          <front>
+            <title>Open Action Record (OAR) specification</title>
+            <author><organization>Open Action Record project</organization></author>
+            <date year="2026" month="November"/>
+          </front>
+        </reference>
+      </references>
+    </references>
+
+    <section anchor="mapping" numbered="false">
+      <name>Mapping to Open Action Record</name>
+      <table>
+        <thead>
+          <tr><th>This document</th><th>OAR record field</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Decision statement</td><td>phase "decision", result allowed, held or denied</td></tr>
+          <tr><td>Authority set</td><td>authorities (SPEC section 4.5)</td></tr>
+          <tr><td>Approval statement</td><td>phase "decision", result approved, rejected or expired, with approval.binding, approval.display_commitment and approval.evidence (SPEC section 4.3.1)</td></tr>
+          <tr><td>Re-check at commit</td><td>authority_check on phase "execution"; result refused</td></tr>
+          <tr><td>State commitments</td><td>state_before_commitment, state_after_commitment, target_ref_commitment</td></tr>
+          <tr><td>Outcome confirmation</td><td>phase "confirmation", result confirmed or not_confirmed</td></tr>
+          <tr><td>Reference to the previous statement</td><td>decision_ref</td></tr>
+          <tr><td>Who decided (a policy or an approver)</td><td>principal in OAR 0.3; to be renamed decided_by</td></tr>
+          <tr><td>Reference to another receipt</td><td>external_ref (SPEC section 4.4)</td></tr>
+          <tr><td>Transparency Service receipt</td><td>no equivalent; the sealing service's seals and signed checkpoints (<xref target="sealing"/>) are a different construction</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section anchor="ack" numbered="false">
+      <name>Acknowledgments</name>
+      <t>The authority set and the re-check at commit respond to public discussion of how agent authorization and agent receipts join. The constructions build on the SCITT architecture and on the agent receipt profiles cited above.</t>
+      <t>The author thanks Bassem, Andre Neumann, Justin Dobson, Tiago Pinto, Xinghua Zhao, Konrad Gruszka and Laurent Lemonnier for feedback that shaped this revision.</t>
+      <t>Drafting of this revision was assisted by an AI model. The author has reviewed every change and is responsible for the text.</t>
+    </section>
+  </back>
+</rfc>

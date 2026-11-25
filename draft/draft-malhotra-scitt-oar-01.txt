@@ -1,0 +1,1456 @@
+
+
+
+
+Supply Chain Integrity, Transparency, and Trust              R. Malhotra
+Internet-Draft                                          25 November 2026
+Intended status: Informational                                          
+Expires: 29 May 2027
+
+
+ Open Action Record (OAR): Authority, Approval and Outcome Evidence for
+                            AI Agent Actions
+                      draft-malhotra-scitt-oar-01
+
+Abstract
+
+   Several profiles record what an AI agent was asked to do, and the
+   decision taken, as signed statements registered with a transparency
+   service.  Protocols for agent identity and delegated authorization
+   say whether an agent may ask.  After an incident or in a dispute,
+   three further questions decide the case: were the authorizations the
+   action relied on still valid when it committed, did a named person
+   approve this exact action, and did the action change the system of
+   record as recorded?
+
+   This document defines evidence that any agent action profile can add
+   to answer them: an authority set that binds the digests of the
+   outside authorizations an action relied on to that one action, with a
+   re-check recorded at the moment it commits; an approval binding that
+   ties a person's confirmation, by a passkey or an outside approval
+   service, to the exact action and to what the person was shown; salted
+   commitments to the affected state before and after execution; an
+   outcome confirmation made by reading the system of record; and three
+   outcome classes a relying party can act on.  Values are hidden behind
+   salted commitments and can be disclosed field by field.  It also
+   states how a verifier obtains the keys and times used to check
+   signatures, so that neither comes from the signer.  The constructions
+   are implemented in the Open Action Record (OAR) format, with three
+   verifiers that agree on published test vectors.
+
+Status of This Memo
+
+   This Internet-Draft is submitted in full conformance with the
+   provisions of BCP 78 and BCP 79.
+
+   Internet-Drafts are working documents of the Internet Engineering
+   Task Force (IETF).  Note that other groups may also distribute
+   working documents as Internet-Drafts.  The list of current Internet-
+   Drafts is at https://datatracker.ietf.org/drafts/current/.
+
+
+
+
+
+
+Malhotra                   Expires 29 May 2027                  [Page 1]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+   Internet-Drafts are draft documents valid for a maximum of six months
+   and may be updated, replaced, or obsoleted by other documents at any
+   time.  It is inappropriate to use Internet-Drafts as reference
+   material or to cite them other than as "work in progress."
+
+   This Internet-Draft will expire on 29 May 2027.
+
+Copyright Notice
+
+   Copyright (c) 2026 IETF Trust and the persons identified as the
+   document authors.  All rights reserved.
+
+   This document is subject to BCP 78 and the IETF Trust's Legal
+   Provisions Relating to IETF Documents (https://trustee.ietf.org/
+   license-info) in effect on the date of publication of this document.
+   Please review these documents carefully, as they describe your rights
+   and restrictions with respect to this document.  Code Components
+   extracted from this document must include Revised BSD License text as
+   described in Section 4.e of the Trust Legal Provisions and are
+   provided without warranty as described in the Revised BSD License.
+
+Table of Contents
+
+   1.  Introduction  . . . . . . . . . . . . . . . . . . . . . . . .   3
+     1.1.  Requirements Language . . . . . . . . . . . . . . . . . .   4
+     1.2.  Terminology . . . . . . . . . . . . . . . . . . . . . . .   4
+   2.  Commitments and Selective Disclosure  . . . . . . . . . . . .   5
+   3.  Lifecycle of an Action  . . . . . . . . . . . . . . . . . . .   6
+   4.  Authority Set . . . . . . . . . . . . . . . . . . . . . . . .   6
+     4.1.  At Decision . . . . . . . . . . . . . . . . . . . . . . .   6
+     4.2.  Re-check at Commit  . . . . . . . . . . . . . . . . . . .   7
+     4.3.  Evidence from the Authority . . . . . . . . . . . . . . .   8
+     4.4.  Several Authorities . . . . . . . . . . . . . . . . . . .   9
+   5.  Approval Evidence . . . . . . . . . . . . . . . . . . . . . .   9
+     5.1.  What the Approver Was Shown . . . . . . . . . . . . . . .   9
+     5.2.  Approval Binding  . . . . . . . . . . . . . . . . . . . .  10
+     5.3.  Execution Matches Approval  . . . . . . . . . . . . . . .  11
+   6.  Outcome Evidence  . . . . . . . . . . . . . . . . . . . . . .  11
+     6.1.  State Commitments on Execution  . . . . . . . . . . . . .  11
+     6.2.  Outcome Confirmation  . . . . . . . . . . . . . . . . . .  12
+     6.3.  Outcome Classes . . . . . . . . . . . . . . . . . . . . .  12
+   7.  Reason Codes  . . . . . . . . . . . . . . . . . . . . . . . .  12
+   8.  Verification  . . . . . . . . . . . . . . . . . . . . . . . .  13
+     8.1.  Steps . . . . . . . . . . . . . . . . . . . . . . . . . .  13
+     8.2.  Keys and Time . . . . . . . . . . . . . . . . . . . . . .  14
+     8.3.  Logs, Chains and Checkpoints  . . . . . . . . . . . . . .  15
+   9.  Registration with a Transparency Service  . . . . . . . . . .  16
+     9.1.  Adding Evidence to Another Receipt  . . . . . . . . . . .  16
+
+
+
+Malhotra                   Expires 29 May 2027                  [Page 2]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+     9.2.  What This Document Needs from a Base Profile  . . . . . .  17
+     9.3.  Sealing Service, Log and Checkpoints  . . . . . . . . . .  17
+   10. Implementation Status . . . . . . . . . . . . . . . . . . . .  18
+   11. Open Questions  . . . . . . . . . . . . . . . . . . . . . . .  19
+   12. Security Considerations . . . . . . . . . . . . . . . . . . .  20
+   13. Privacy Considerations  . . . . . . . . . . . . . . . . . . .  22
+   14. IANA Considerations . . . . . . . . . . . . . . . . . . . . .  22
+   15. References  . . . . . . . . . . . . . . . . . . . . . . . . .  22
+     15.1.  Normative References . . . . . . . . . . . . . . . . . .  22
+     15.2.  Informative References . . . . . . . . . . . . . . . . .  23
+   Mapping to Open Action Record . . . . . . . . . . . . . . . . . .  25
+   Acknowledgments . . . . . . . . . . . . . . . . . . . . . . . . .  26
+   Author's Address  . . . . . . . . . . . . . . . . . . . . . . . .  26
+
+1.  Introduction
+
+   AI agents increasingly take consequential actions through tools:
+   payouts, transfers, changes to payee bank details, account recovery,
+   refunds and changes to production systems.  Signed receipts of those
+   actions are emerging in several forms
+   ([I-D.farley-acta-signed-receipts], [I-D.noa-scitt-ai-agent-receipt],
+   [I-D.mih-scitt-agent-action-capsule]), and the SCITT architecture
+   [RFC9943] provides a Transparency Service that registers Signed
+   Statements and returns Receipts.  Separately, protocols such as
+   [I-D.hardt-oauth-aauth-protocol] and OAuth 2.0 Rich Authorization
+   Requests [RFC9396] let an agent carry a delegated authorization for a
+   specific kind of action.
+
+   A party that later relies on the record of an action (a customer in a
+   dispute, an auditor, an insurer, a bank's fraud team, a regulator)
+   needs to join these pieces.  Two joins matter:
+
+   1.  *Authority to action.* Which outside authorizations, sessions,
+       mandates and approvals this action relied on, bound to this one
+       action rather than to the agent or the session in general, and
+       whether each was still valid at the moment the action committed
+       rather than only when it was decided.
+
+   2.  *Action to outcome.* What the action changed in the system of
+       record, beyond the claim that it "executed", and whether a later
+       read of that system agrees.
+
+   Between decision and commit there is a window.  A token can be
+   revoked, a session can end, a SIM can be swapped, a mandate can
+   expire.  A record that shows only that the authorization was valid at
+   decision time does not show that the action was still authorized when
+   it ran.  Equally, an approval that proves only that a person
+   authenticated does not show what that person approved.
+
+
+
+Malhotra                   Expires 29 May 2027                  [Page 3]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+   This document addresses these gaps.  It does not define a new receipt
+   envelope, a new authorization protocol or a new approval method.  It
+   defines fields and checks that compose with existing agent action
+   profiles and authorization protocols.  Which authority takes
+   precedence when several apply is the receiving party's policy and is
+   out of scope; this document makes the policy that was applied
+   checkable afterwards.
+
+1.1.  Requirements Language
+
+   The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
+   "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and
+   "OPTIONAL" in this document are to be interpreted as described in
+   BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all
+   capitals, as shown here.
+
+1.2.  Terminology
+
+   This document uses the terms Issuer, Signed Statement, Transparency
+   Service and Receipt as defined in [RFC9943].  In addition:
+
+   Action:  One requested operation by an agent on a system, for example
+      one payout.  An action has a decision and may have an approval, an
+      execution and a confirmation.
+
+   Action statement:  A Signed Statement about one step of one action,
+      as defined by an agent action profile.
+
+   Decision statement:  The action statement that records whether the
+      action is allowed, held for a person, or denied.
+
+   System of record:  The system the action changes, for example a
+      payment processor, a core banking system, an identity provider or
+      a database.
+
+   Authority:  An artifact from outside the Issuer that the decision
+      relied on: a delegated authorization token, an OAuth grant with
+      authorization details, a session, a payment mandate, a device or
+      SIM check, or an outside approval service's result.
+
+   Authority issuer:  The party that issued an authority.  It is named
+      by the "issuer" member of an authority entry (Section 4.1).  It is
+      distinct from the Issuer of the action statements, which this
+      document capitalizes as in [RFC9943].
+
+   Refused:  An execution result meaning that the action did not run
+
+
+
+
+
+Malhotra                   Expires 29 May 2027                  [Page 4]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+      because an authority it relied on changed before it committed
+      (Section 4.2), and an outcome class (Section 6.3).  It describes
+      an action, not a judgement on a record.
+
+   Record of key state:  An append-only record of when a signing key was
+      added, rotated, revoked or set to expire, whose positions or times
+      the key holder does not control: either independent of the key
+      holder or witnessed by parties other than the key holder.
+
+   Bound:  Evidence, from a source the signer does not control, that
+      given bytes existed no later than a given position in an ordered
+      record or a given time.
+
+   D(x):  "sha256:" followed by the lower-case hexadecimal SHA-256
+      digest of the JSON Canonicalization Scheme [RFC8785] serialization
+      of the JSON value x.
+
+   Commitment:  C(v, s) = D({"salt": s, "value": v}), where s is 32
+      bytes from a cryptographically secure random generator, in lower-
+      case hexadecimal.
+
+   Disclosure:  A pair (s, v) that opens a commitment.
+
+   Instance commitment:  A commitment to the exact action instance: its
+      type, its parameters and its idempotency key.
+
+   Relying party:  Any party that verifies the statements of an action
+      and acts on them.
+
+   Times are [RFC3339] timestamps in UTC.
+
+2.  Commitments and Selective Disclosure
+
+   Statements defined here MUST NOT carry amounts, account or payee
+   identifiers, addresses, email addresses, customer identifiers or
+   other personal data in clear.  Each such value is carried as a
+   commitment C(v, s).  A verifier given a disclosure (s, v) checks that
+   C(v, s) equals the committed value.  Salts MUST NOT be reused across
+   values.  A fresh 32-byte salt makes commitments to small value
+   spaces, such as amounts, infeasible to guess.
+
+   Salts and values SHOULD be stored apart from the statements.
+   Deleting every copy of a value's salt and value leaves the commitment
+   impossible to open, while every statement still verifies.  This lets
+   an operator keep statements for as long as record-keeping rules
+   require while erasing the personal data behind them.
+
+
+
+
+
+Malhotra                   Expires 29 May 2027                  [Page 5]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+3.  Lifecycle of an Action
+
+   The statements of one action are linked: each statement after the
+   first names the statement it follows (in OAR, the field
+   decision_ref).  The lifecycle is:
+
+   1.  *Decision:* allowed, held, or denied, with reason codes and a
+       digest of the rules that decided.  A decision MAY carry an
+       authority set (Section 4).
+
+   2.  *Approval* (optional): approved, rejected, or expired, for a held
+       action, with approval evidence (Section 5).
+
+   3.  *Execution:* executed, failed, or refused.  Refused means the
+       action did not run because an authority it relied on changed
+       before it committed (Section 4.2).  An executed statement SHOULD
+       carry state commitments (Section 6.1).
+
+   4.  *Confirmation:* confirmed or not_confirmed, from a read-only
+       check of the system of record (Section 6.2).
+
+   An Issuer SHOULD NOT execute an action whose decision could not be
+   registered, and MUST NOT execute one whose authorities could not be
+   checked again at commit (fail closed).
+
+4.  Authority Set
+
+4.1.  At Decision
+
+   A decision statement MAY carry "authorities", a non-empty array
+   listing each authority the decision relied on:
+
+   "authorities": [
+     {
+       "type": "aauth",
+       "issuer": "https://auth.example",
+       "digest": "sha256:<hex of the artifact's bytes as received>",
+       "not_before": "2026-11-18T14:00:00Z",
+       "expires_at": "2026-11-18T14:15:00Z",
+       "checked_at": "2026-11-18T14:02:11Z",
+       "status": "valid"
+     }
+   ]
+
+   type:  REQUIRED.  The kind of artifact, for example "aauth", "oauth-
+      rar", "session", "mandate", "sim-check".  Verifiers treat unknown
+      types as opaque.
+
+
+
+
+Malhotra                   Expires 29 May 2027                  [Page 6]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+   issuer:  REQUIRED.  A stable identifier of the authority issuer, such
+      as a URL.  Not personal data.
+
+   key_thumbprint:  OPTIONAL; REQUIRED for an authority whose answer the
+      Issuer records as evidence (Section 4.3). "sha256:" followed by
+      the lower-case hexadecimal JWK SHA-256 Thumbprint [RFC7638] of the
+      public key with which the authority issuer signs its answers.  It
+      does not show that the key belongs to the authority issuer, but it
+      stops a different key from being substituted later.  A key
+      thumbprint is not personal data.
+
+   digest:  REQUIRED. "sha256:" followed by the hexadecimal SHA-256
+      digest of the artifact's bytes exactly as received.  The artifact
+      itself is not in the statement.
+
+   not_before, expires_at:  OPTIONAL.  The artifact's own validity
+      window.
+
+   checked_at:  REQUIRED.  When the Issuer checked the artifact.
+
+   status:  REQUIRED.  What the check found: "valid", "expired",
+      "revoked", "invalid" or "unknown".
+
+   A decision with result allowed, and an approval with result approved,
+   MUST NOT rely on an authority whose status is not "valid".  An
+   authority recorded as "valid" MUST be inside its validity window at
+   its checked_at time.  Because the decision statement is signed and
+   registered, the set cannot be changed later without detection.
+
+   The authority set binds each artifact to the one action through the
+   decision statement's instance commitment.  An artifact that is reused
+   for a different action appears in that action's own set, so reuse is
+   visible to an auditor holding both.
+
+4.2.  Re-check at Commit
+
+   Immediately before the action commits, the Issuer checks every
+   authority in the set again (for example, by token introspection, a
+   revocation list, a session lookup, or a call to the approval service)
+   and records the result on the execution statement:
+
+   "authority_check": {
+     "checked_at": "2026-11-18T14:04:02Z",
+     "set_digest": "sha256:<hex>",
+     "result": "current"
+   }
+
+
+
+
+
+Malhotra                   Expires 29 May 2027                  [Page 7]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+   *  set_digest is D({"v": 1, "purpose": "oar.authorities",
+      "authorities": A}), where A is the authorities array of the
+      nearest earlier statement of the same action that carries one.
+      The re-check thereby names exactly the set it covers.
+
+   *  result "current" means every authority was still valid at
+      checked_at.  The execution result is then executed or failed.
+
+   *  result "changed" means at least one authority had expired, been
+      revoked or become invalid.  The action MUST NOT run; the execution
+      result is refused, and the statement MAY carry "changes": an array
+      of {"index", "status"} naming which authorities changed.  The
+      reason code is authority_revoked, authority_expired or
+      authority_invalid.
+
+   *  An action whose decision carries an authority set MUST NOT be
+      recorded as executed without an authority_check.
+
+   *  If an authority cannot be checked at commit, for example because
+      its issuer cannot be reached, the action is refused with reason
+      authority_invalid or system_unavailable.
+
+   This document records what was checked, when, and with what result.
+   It does not define how each kind of artifact is checked; that belongs
+   to the protocol that issued it.
+
+4.3.  Evidence from the Authority
+
+   Where an authority issuer answers the re-check with something
+   verifiable, such as a signed token introspection response [RFC9701]
+   or a signed status from an approval service, the Issuer SHOULD record
+   it in the authority_check, so that the re-check does not rest on the
+   Issuer's word alone:
+
+   "evidence": [
+     { "index": 0,
+       "format": "jwt-introspection",
+       "digest": "sha256:<hex of the answer's bytes as received>",
+       "id": "<optional identifier>" }
+   ]
+
+   index is the authority's position in the set, from 0.  The Issuer
+   MUST keep each answer so that it can be disclosed.  So that the check
+   below can be run years later without the authority issuer, the Issuer
+   MUST also keep, with the disclosure values rather than in the
+   statement:
+
+
+
+
+
+Malhotra                   Expires 29 May 2027                  [Page 8]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+   *  the authority artifact, since an answer such as an [RFC9701]
+      introspection response does not carry the artifact's digest, and
+      linking the answer to the set needs the artifact itself;
+
+   *  the authority issuer's public key, matching the key_thumbprint
+      recorded for that authority.  A key the Issuer keeps is the
+      Issuer's own assertion; the thumbprint, fixed when the decision
+      statement was registered, stops a different key from being
+      substituted later;
+
+   *  a bound on the answer from a source that neither the authority
+      issuer nor the Issuer controls, so that the answer's signature can
+      be checked under Section 8.2 after the authority issuer's key has
+      been rotated, has expired or has been revoked.
+
+   How long these are kept is set by the profile (Section 13).  A
+   relying party holding an answer checks its digest; its signature by
+   the authority issuer, under a key that matches key_thumbprint and
+   that Section 8.2 accepts; that it concerns the artifact whose digest
+   is in the set; and that it was made close to checked_at.  The last
+   checks that the answer belongs to this re-check; it is not a check of
+   the key.
+
+4.4.  Several Authorities
+
+   An action can rely on several authorities at once, for example a
+   delegated token and an outside approval.  When they disagree, which
+   one prevails is the receiving party's policy.  The statements show
+   each authority, its status at decision and at commit, and the result,
+   so the policy that was applied can be checked afterwards.  A conflict
+   that the policy did not allow is recorded with reason code
+   authority_conflict.
+
+5.  Approval Evidence
+
+   An approval statement records a person's decision on a held action:
+   the method ("passkey", "external", "button" or "standing_mandate"), a
+   stable approver reference (not an email address), and the time.
+
+5.1.  What the Approver Was Shown
+
+   The Issuer MAY commit to the text and values displayed to the
+   approver, for example {"text": "Pay $48,000.00 to payee P-1002",
+   "amountCents": 4800000, "payee": "P-1002"}, and carry the commitment
+   as display_commitment.  Payment rules that require dynamic linking
+   ask for this: the payer is made aware of the amount and the payee,
+   and any change to either invalidates the authentication.
+
+
+
+
+Malhotra                   Expires 29 May 2027                  [Page 9]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+5.2.  Approval Binding
+
+   Before asking the approver, the Issuer computes:
+
+   binding = D({
+     "v": 2,
+     "purpose": "oar.approval",
+     "action_id": <identifier of the held decision statement>,
+     "instance_commitment": <the action's instance commitment>,
+     "display_commitment": <display_commitment, or null>,
+     "nonce": <32 random bytes, lower-case hex>,
+     "decision": "approve" | "reject"      (only when the
+                                            approver's device signs
+                                            the decision)
+   })
+
+   and records binding = {"v": 2, "nonce", "decision" (when present),
+   "digest": binding} in the approval statement.  A nonce MUST NOT be
+   reused, and a binding is valid for one approval statement only.
+
+   Passkey:  The WebAuthn [WEBAUTHN] challenge is the 32 bytes of the
+      binding digest, base64url-encoded, with one challenge per
+      decision.  The Issuer MUST verify the assertion (origin, relying
+      party identifier, user verification, signature counter) before
+      recording the decision, MUST keep the full assertion so that it
+      can be disclosed, and records its digest.  A verifier given the
+      assertion and the approver's credential public key can check that
+      the approver's authenticator signed this decision on this action
+      instance, as displayed.
+
+   External:  A bank app, a SIM or device check, a digital identity
+      wallet or another service confirms the approver.  The Issuer sends
+      the binding digest to the service, which SHOULD include it in its
+      proof.  The statement MUST carry the binding and evidence =
+      {"provider", "format", "digest", "id" (optional)}, where digest is
+      the SHA-256 digest of the proof's bytes exactly as received.  The
+      Issuer MUST keep the proof so that it can be disclosed.
+
+   Button:  A decision made in an authenticated session without an
+      authenticator assertion.  Verifiers SHOULD treat it as weaker
+      evidence.
+
+   Every verifier recomputes the binding.  An Issuer then cannot record
+   a binding made for another action, change what the approver was shown
+   after the fact, or record "approved" where the approver's device
+   signed a rejection, without verification failing.
+
+
+
+
+
+Malhotra                   Expires 29 May 2027                 [Page 10]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+5.3.  Execution Matches Approval
+
+   The binding covers the action's instance commitment, so what was
+   approved is fixed.  What ran must be checked against it.
+
+   *  The execution and confirmation statements of an approved action
+      SHOULD carry the instance commitment named in the approval
+      binding, unchanged.  A verifier then checks that the values are
+      equal.
+
+   *  Where a statement carries a fresh commitment (a new salt), a
+      verifier given disclosures of both checks that they open to the
+      same type, parameters and idempotency key.  A verifier not given
+      them reports that the match was not checked; it does not report a
+      pass.
+
+   *  Where the confirmation's read of the system of record shows a
+      change that differs from the approved instance, for example a
+      different amount or payee, the confirmation result is
+      not_confirmed with reason outcome_differs_from_approval.
+
+   This check runs within the statements of one action.  Comparing an
+   approval with a record made in another format, for example a
+   settlement recorded by the party that moved the money, is not defined
+   here (Section 11).
+
+6.  Outcome Evidence
+
+6.1.  State Commitments on Execution
+
+   An execution statement SHOULD carry commitments to the affected state
+   read just before and just after the change, and to the system's
+   identifier for what changed:
+
+   "state_before_commitment": "<C(state read just before)>",
+   "state_after_commitment":  "<C(state read just after)>",
+   "target_ref_commitment":   "<C(identifier of what changed)>"
+
+   The state is the minimal projection of the system of record that the
+   action type changes.  For example: a payout, the payee and the amount
+   paid; a change of payee bank details, the payee's account reference;
+   an account recovery, the account's sign-in methods; a database
+   delete, the row count and primary keys.  Profiles SHOULD document a
+   projection per action type.
+
+
+
+
+
+
+
+Malhotra                   Expires 29 May 2027                 [Page 11]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+6.2.  Outcome Confirmation
+
+   After execution, the Issuer (or another party with read access) reads
+   the system of record, read-only, and registers a confirmation
+   statement whose result is confirmed, or not_confirmed with reason
+   outcome_missing, outcome_mismatch or outcome_differs_from_approval
+   (Section 5.3).  A not_confirmed result MUST be registered as well.  A
+   missing confirmation is itself a signal, and verifiers SHOULD report
+   it.
+
+6.3.  Outcome Classes
+
+   So that a relying party can act on an outcome without being given any
+   value, verifiers SHOULD report each action in one of three classes:
+
+   committed:  The outcome is confirmed: the action ran and the system
+      of record shows the change.
+
+   refused:  The outcome is denied, rejected, expired or refused: the
+      action did not run, and the statements show why.
+
+   unresolved:  Any other outcome: held, approved without a recorded
+      execution, failed, executed without confirmation, or
+      not_confirmed.
+
+   Only committed means the change is known to have happened.  A relying
+   party SHOULD treat unresolved as not done until a later statement
+   resolves it.
+
+7.  Reason Codes
+
+   Statements carry short, stable reason codes.  Verifiers MUST treat
+   unknown codes as opaque.  Where one of the following fits, Issuers
+   SHOULD use it, so that statements from different systems read the
+   same way:
+
+   new_payee:  The payment goes to a payee not paid before.
+
+   payee_details_changed:  The action changes a payee's bank or payout
+      details.
+
+   identity_change_requires_approval:  The action changes who controls
+      an account (an email address, a phone number, a sign-in method).
+
+   velocity_exceeded:  Too many actions of this kind in a short period.
+
+   system_unavailable:  A check, the Transparency Service or an approval
+      service could not be reached, so the action did not run.
+
+
+
+Malhotra                   Expires 29 May 2027                 [Page 12]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+   rules_changed_since_decision:  The rules changed between decision and
+      execution.
+
+   outcome_differs_from_approval:  What changed differs from what the
+      person approved.
+
+   authority_revoked, authority_expired, authority_invalid:  An
+      authority changed before the action committed, so it did not run.
+
+   authority_conflict:  Authorities the action relied on disagreed, and
+      the receiving party's policy did not allow the action.
+
+8.  Verification
+
+8.1.  Steps
+
+   In addition to checking each statement's signature, under a key and
+   at a time that Section 8.2 accepts, and its Receipt (or its coverage
+   by a signed checkpoint, Section 8.3), a verifier:
+
+   1.  Groups the statements of each action by following the reference
+       to the previous statement back to the decision.
+
+   2.  Given disclosures, checks each commitment.
+
+   3.  For each approval carrying a binding, or with method external:
+       checks that the binding version is 2, the nonce is 64 lower-case
+       hexadecimal characters, and recomputing the binding from the held
+       decision's identifier, the instance commitment, the display
+       commitment, the nonce and the decision gives the recorded digest;
+       that a signed "approve" is recorded as approved and a signed
+       "reject" as rejected; and that an external approval carries
+       evidence with a provider, a format and a SHA-256 digest.  Given
+       the assertion or proof, it also checks that it confirms the
+       binding.
+
+   4.  For each statement carrying an authority set: checks that every
+       entry is well formed; that no entry recorded as valid was outside
+       its validity window at its checked_at time; and that an allowed
+       or approved result relies only on valid entries.
+
+
+
+
+
+
+
+
+
+
+
+Malhotra                   Expires 29 May 2027                 [Page 13]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+   5.  For each execution statement carrying an authority_check: checks
+       that an earlier statement of the action carries an authority set;
+       that recomputing its set digest gives set_digest; that a
+       "current" check names no authority that had expired by its
+       checked_at time and is not on a refused statement; and that a
+       "changed" check is on a refused statement; and that each evidence
+       entry names an authority in the set and carries a format and a
+       SHA-256 digest.  An executed statement whose action carries an
+       authority set but no authority_check fails.
+
+   6.  For each approved action: checks that its execution and
+       confirmation statements match the approved instance
+       (Section 5.3).
+
+   7.  Reports each action's outcome and outcome class.
+
+   Given an authority artifact, a relying party can check that its
+   digest appears in the action's set, and so that the action relied on
+   that artifact and on no other of its kind unless also listed.
+
+8.2.  Keys and Time
+
+   The key and the time used to check a signature do not come from the
+   signer.  This applies to every key involved: the Issuer's, the
+   sealing service's and each authority issuer's.  This document states
+   the requirement; it does not define a mechanism for recording key
+   state, and a verifier's trust policy or any other record that meets
+   the requirement can be used.
+
+   Key:  A verifier MUST resolve each signing key against a source
+      independent of the record, such as a key the verifier has pinned
+      or a record of key state.  A key carried in the record, or
+      obtained only from the signer, shows only that someone signed.
+      The source's history MUST be append-only, with positions or times
+      the signer does not control, so that a replaced key cannot be
+      backdated.
+
+      A successor key MUST NOT be accepted on the authorization of the
+      key it replaces alone: a compromised key could otherwise rotate to
+      an attacker's key.  The successor is recorded in a record of key
+      state, authorized by a party that the verifier's trust policy
+      names.  One example is a chain of pinned keys recorded in a public
+      transparency log, in which each entry references the entry it
+      replaces at a higher position, with positions taken from signed
+      checkpoints and the log checked as Section 8.3 describes.
+
+   Order:  A verifier accepts a signature only if the signed bytes are
+
+
+
+
+Malhotra                   Expires 29 May 2027                 [Page 14]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+      shown to have existed before the key ceased to be valid: before
+      any rotation or revocation of the key was recorded in a record of
+      key state, and before the key's expiry.  A bound on a revocation
+      shows only that the revocation existed by some point; it says
+      nothing about the key before then.  What shows that the key was
+      still valid is that no rotation or revocation had yet been
+      recorded.
+
+      *  Where the bound on the signed bytes and the recording of the
+         key's end are in the same ordered record, the verifier compares
+         positions, taken from signed checkpoints and not from a
+         Receipt's leaf index ([RFC9942], [EID9316]).
+
+      *  Where they come from different sources, the verifier compares
+         times.  It applies a tolerance, and reports the tolerance it
+         used in its result.  Where either time is a Bitcoin block's
+         declared time, the tolerance is no smaller than the limits
+         consensus places on that value: above the median of the
+         declared times of the eleven preceding blocks, and no more than
+         about two hours ahead of the clocks of the nodes that accepted
+         the block ([I-D.fassbender-scitt-time-anchor], Section 3.6.2).
+         A block's declared time is set by its miner and can be earlier
+         than its parent's.
+
+      *  Expiry is a declared time, so a key's expiry is always compared
+         as a time.
+
+   Rotations and revocations:  A record of key state is only as good as
+      the key holder's inability to withhold or delay entries in it.
+      Recording rotations and revocations as statements in the same log
+      as the records they govern meets this requirement only where that
+      log is itself independent or witnessed.  A declared maximum
+      interval between a record and its anchoring is checkable only
+      where the declaration sits earlier in the same log than the
+      records it governs.
+
+   checked_at:  checked_at remains a claim of the Issuer and the sealing
+      service.  It is used only for the window checks in steps 4 and 5
+      of Section 8.1, and not to select a key.
+
+8.3.  Logs, Chains and Checkpoints
+
+
+
+
+
+
+
+
+
+
+Malhotra                   Expires 29 May 2027                 [Page 15]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+   *  A block header or a log entry is an input like any other.  A
+      verifier checks it against its own validated view of the chain or
+      log, for example by validating the chain itself, or by checking a
+      log's consistency across signed tree heads it has observed.  A
+      header or entry taken from an explorer or a single API is that
+      service's report of the chain or log, and puts a third party back
+      in the path.  A verifier that cannot establish a validated view
+      reports the bound as unverifiable, not as valid.
+
+   *  A public-chain proof that carries only a calendar attestation, and
+      is not yet included in a block, gives no bound.
+
+   *  A position used for ordering is taken from a signed checkpoint,
+      not from a Receipt's leaf index.
+
+   *  For a complete set of records, an outside timestamp on a
+      checkpoint passes only if the records recompute that checkpoint's
+      head_digest (Section 9.3).  A valid timestamp token over a
+      checkpoint that the records do not recompute fails the timestamp
+      check.
+
+   *  For a partial set, the verifier cannot recompute the head.  For
+      each record in the set, checkpoint coverage passes only if the
+      record's seal is valid and its sequence number is no greater than
+      the checkpoint's count, and otherwise fails.  A chain link to a
+      record not in the set is reported as not checked, rather than as
+      failed.  An outside timestamp is checked against the checkpoint it
+      covers, without comparing heads.
+
+9.  Registration with a Transparency Service
+
+   As implemented (Section 10), the statements defined here are JSON
+   objects signed with Ed25519, and so are not yet Signed Statements in
+   the sense of [RFC9943], which are COSE_Sign1.  A future profile
+   SHOULD define a COSE_Sign1 encoding of them and a SCITT registration
+   policy, in coordination with the agent action profiles cited above.
+   They SHOULD be registered with the same Transparency Service, or
+   covered by the same log, as the action statements they extend, so
+   that one inclusion proof or checkpoint covers the whole lifecycle of
+   an action.
+
+9.1.  Adding Evidence to Another Receipt
+
+   Where an action is already recorded in another receipt format, the
+   Issuer carries the fields defined here in statements that reference
+   that receipt by digest, rather than replacing it.  This is the
+   normative way for these fields to compose with another agent action
+   profile.  The decision statement carries:
+
+
+
+Malhotra                   Expires 29 May 2027                 [Page 16]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+   "external_ref": {
+     "format": "<identifier of the other receipt's format>",
+     "digest": "sha256:<hex>",
+     "id": "<the other receipt's identifier, optional>"
+   }
+
+   For a format whose signature covers a separate payload, such as
+   COSE_Sign1, digest is the SHA-256 digest of the payload bytes exactly
+   as issued, so that the value stays the same if the envelope is re-
+   encoded while the payload bytes do not change.  For any other format,
+   digest is the SHA-256 digest of the receipt's bytes exactly as
+   issued. format identifies which applies.  A verifier holding the
+   other receipt checks that its digest matches.
+
+9.2.  What This Document Needs from a Base Profile
+
+   No agent action profile is yet a working group document.  Whichever
+   profile these fields extend, this document needs it to provide:
+
+   *  a signed statement for each step of an action;
+
+   *  an identifier for a statement that decision_ref and the approval
+      binding (Section 5.2) can name;
+
+   *  an action instance (type, parameters and idempotency key) to which
+      the instance commitment can be made.
+
+9.3.  Sealing Service, Log and Checkpoints
+
+   An implementation can have a separately operated sealing service
+   countersign each statement and keep a hash-chained log of what it
+   sealed.  A checkpoint is the sealing service's signature over the
+   state of its log.  A checkpoint is not an [RFC9943] Receipt: it is
+   signed by the sealing service, and it covers the log as a whole
+   rather than proving one statement's inclusion in a Merkle tree.  The
+   two are kept apart in Section 8 and in the mapping table
+   (Appendix "Mapping to Open Action Record").  The constructions are as
+   follows; every signature is Ed25519 [RFC8032] over the UTF-8 bytes of
+   the JCS [RFC8785] serialization of the value shown, encoded as lower-
+   case hexadecimal.
+
+   Statement signature:  The Issuer signs the statement's payload.
+      D(payload) is the statement's digest.
+
+   Seal:  The sealing service assigns the next sequence number seq,
+      starting at 1, and signs {"digest": D(payload), "seq": seq,
+      "sealed_at": t}, where t is an [RFC3339] time.  The Issuer sends
+      D(payload) only.
+
+
+
+Malhotra                   Expires 29 May 2027                 [Page 17]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+   Log entry:  The statement's entry in the log is the seal's {"digest",
+      "seq", "sealed_at"}. The log head after entry n is head_n =
+      D({"prev": head_(n-1), "digest": D(payload), "seq": n,
+      "sealed_at": t}), with "prev" null for the first entry.  This is
+      how a statement's bytes map to its log entry: a verifier holding
+      the statement and its seal computes its entry without help from
+      the operator.
+
+   Checkpoint:  The sealing service signs {"count": n, "head_digest":
+      head_n, "at": t}, and publishes it with its key identifier
+      (sealer_kid) and the signature (sig).  The log size, count, is
+      inside the signed data.
+
+   Chain of an agent's statements:  Each statement after an agent's
+      first carries D of the agent's previous statement as a whole: its
+      payload, its signature and its seal, if it has one.
+
+   Outside timestamp:  A checkpoint can carry an [RFC3161] timestamp
+      whose message imprint is the SHA-256 digest of the JCS
+      serialization of the signed checkpoint, {"count", "head_digest",
+      "at", "sealer_kid", "sig"}, so that the timestamp also covers the
+      sealing service's signature.  The timestamp is not covered by that
+      signature; the token is its own proof.
+
+   A statement inherits a bound placed on a checkpoint only if the
+   verifier can recompute the log from the statement's entry to the
+   anchored head_digest.  In a hash-chained log this needs every entry
+   from the statement's up to the checkpoint's count, so its cost grows
+   with the number of later entries, unlike a Merkle inclusion proof
+   [RFC9942].  A statement MAY also carry, alongside its Receipt or its
+   checkpoint coverage, an outside proof of a bound on its own digest.
+
+   A verifier given a subset of the statements can detect omissions only
+   up to the latest checkpoint, and only where it takes the log size
+   from signed data.
+
+10.  Implementation Status
+
+   Note to the RFC Editor: please remove this section before
+   publication, as described in [RFC7942].
+
+   The Open Action Record (OAR) format [OAR] implements every
+   construction of -00 of this document, with JSON statements, JCS
+   canonicalization [RFC8785], Ed25519 [RFC8032] signatures, optional
+   countersignatures from a separately operated sealing service over a
+   hash-chained log with signed checkpoints, and optional [RFC3161]
+   timestamps on those checkpoints.  The constructions added in this
+   revision are not yet implemented; they are listed below as planned.
+
+
+
+Malhotra                   Expires 29 May 2027                 [Page 18]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+   *  Organization: the Open Action Record project,
+      https://github.com/openactionrecord/oar.  Code licensed Apache
+      2.0; specification licensed CC BY 4.0.
+
+   *  Implementations: a TypeScript reference verifier and recorder; a
+      standalone verifier in plain JavaScript on WebCrypto that runs
+      offline in a browser; a Python verifier and recorder.
+
+   *  Test vectors: published in the repository, including an outside
+      approval, an approval whose recorded decision was flipped (must
+      fail), an authority that stayed current (passes, committed), an
+      authority revoked before commit (passes, refused), a re-check
+      carrying the authority's signed answer (passes), an execution
+      without a re-check (must fail), a re-check that calls an expired
+      authority current (must fail), and re-check evidence that names an
+      authority outside the set (must fail).  There are 24 cases: 18 in
+      the main set and 6 in a compatibility set.  All three verifiers
+      agree on every vector.
+
+   *  Independent checker: a checker written by another implementer from
+      the text of -00 and the vector data alone, without the
+      repository's code, was run against the vectors.  It matched all 24
+      cases in result, failed checks and level.  Two matched only under
+      readings that -00 left open; this revision settles both
+      (Section 8.3).
+
+   *  Planned for the next release: the key_thumbprint member
+      (Section 4.1); the order rule of Section 8.2, with the tolerance
+      reported in the verifier's result; the reason
+      outcome_differs_from_approval on confirmation statements; negative
+      vectors for an approval signed only by a key carried in the
+      record, and for a signature whose bytes are not shown to have
+      existed before its key's revocation was recorded; vectors for
+      inputs on which JCS implementations are known to disagree, from
+      the agent evidence matrix [AEM]; the check that execution matches
+      approval (Section 5.3); and the renaming of the record field
+      principal to decided_by.
+
+   *  Maturity: early; draft specification, public since November 2026.
+
+   *  Contact: issues and discussions in the repository above.
+
+11.  Open Questions
+
+   The author would welcome discussion of the following, ahead of a next
+   revision:
+
+
+
+
+
+Malhotra                   Expires 29 May 2027                 [Page 19]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+   1.  *Delegation across agents.* When one agent hands a task to
+       another, how the authority set should record each hop and the
+       narrowing of rights at each step, in line with the delegation
+       models of [I-D.hardt-oauth-aauth-protocol] and OAuth token
+       exchange.
+
+   2.  *COSE encoding and registration.* A COSE_Sign1 encoding of these
+       statements and a registration policy for a SCITT Transparency
+       Service, so that they can be registered alongside other agent
+       action profiles.
+
+   3.  *Evidence formats.* Which authority answers are common enough to
+       name (for example [RFC9701] introspection responses), and whether
+       the re-check should be made by the authority issuer directly.
+
+   4.  *Precedence.* Whether a common way to state which authority
+       prevails is useful, or whether recording the receiving party's
+       policy by digest, as now, is enough.
+
+   5.  *Common layer.* The agent action drafts overlap, and their
+       authors are working towards one common document.  The fields
+       defined here are offered as input to it, carried as an extension
+       by reference (Section 9.1) until it exists.  Three things are
+       expected to come from that layer rather than from this document:
+       a check that compares records made in different formats, for
+       example an approval against a settlement recorded by the party
+       that moved the money; references to the inputs an agent relied
+       on; and one terminology for words the drafts now use differently.
+
+12.  Security Considerations
+
+   Window between re-check and commit:  The re-check narrows, but does
+      not close, the window in which a revoked authority can still be
+      used: the time between authority_check.checked_at and the commit.
+      Issuers SHOULD keep it short and record the re-check as close to
+      the commit as their systems allow.  Where the system of record
+      supports it, the re-check and the commit SHOULD be made atomic.
+
+   Trust in recorded statuses:  Statements carry digests of authority
+      artifacts and the Issuer's record of their status, not the
+      artifacts.  A relying party can check that a given artifact is the
+      one relied on.  Without evidence from the authority (Section 4.3),
+      it trusts the Issuer's report of each check; with it, the re-check
+      can be verified against the authority issuer's own signed answer.
+
+   Approval binding:  Without the binding, an authenticator assertion or
+
+
+
+
+
+Malhotra                   Expires 29 May 2027                 [Page 20]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+      an outside approval proves only that the approver authenticated,
+      not what they approved.  The display commitment prevents an Issuer
+      from claiming afterwards that the approver saw different details.
+
+   State reads:  The before and after reads are made by the Issuer.  A
+      compromised Issuer could record false state.  The outcome
+      confirmation, reproducible by any party with read access to the
+      system of record, limits this; profiles MAY have the confirmation
+      made by another party.
+
+   Same operator:  A sealing service run by the same organization as the
+      Issuer protects against changes by others, but not against the
+      operator holding both keys.  Countersignatures or timestamps from
+      another party give stronger assurance.
+
+   Withholding:  A verifier given a subset of statements can detect
+      omissions only up to the latest checkpoint, and only where it
+      takes the log size from signed data.
+
+   Time:  Times are claims of the Issuer and the sealing service.
+      Outside timestamps [RFC3161] bound them from above. checked_at is
+      only as strong as its time source.
+
+   Limits of the key and time rule:  Under Section 8.2, a forgery made
+      between a key's compromise and the recording of its revocation
+      still passes, and an honest statement whose bound comes after its
+      key's end was recorded fails.  The first window is the time to
+      detect the compromise plus the delay before the revocation is
+      recorded; no anchoring interval shortens it.
+
+   Independent operators:  Records held by another operator count
+      towards a bound only when they are sealed in that operator's log
+      and the verifier can check an inclusion proof to a signed
+      checkpoint.  Matching records on two operators' pages do not, by
+      themselves, show that the operators are independent.
+
+   Mechanisms:  This document requires the property in Section 8.2 and
+      leaves the mechanism open.  Each mechanism has its own trust
+      assumption.  An [RFC3161] timestamp trusts one time-stamping
+      authority, whose key must remain verifiable and uncompromised.
+      Anchoring in a public chain trusts no single party, but depends on
+      that chain and on the verifier's validated view of it
+      (Section 8.3), and gives its bound only after a delay;
+      [I-D.fassbender-scitt-time-anchor] describes one such profile,
+      with the block height as its normative value and the block time as
+      informative only.
+
+
+
+
+
+Malhotra                   Expires 29 May 2027                 [Page 21]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+13.  Privacy Considerations
+
+   All values are committed with fresh salts.  Authority sets carry
+   digests and issuer identifiers, not tokens, which may contain
+   personal data and SHOULD be disclosed only to parties that need them.
+   Approver references are stable identifiers, not personal data in
+   clear.  Assertions and outside approval proofs may contain personal
+   data and SHOULD be disclosed only to verifiers that need them.
+   Erasure is achieved by deleting the openings of commitments, not the
+   statements (Section 2).
+
+   The authority artifacts, keys and bounds kept under Section 4.3 are
+   stored with the disclosure values.  A profile MUST state how long
+   they are kept, and the period MUST cover the time during which the
+   statements may be relied on, for example a dispute window.  After
+   that period they can be erased like any other opening: the statements
+   still verify, while the check in Section 4.3 can no longer be run.
+
+14.  IANA Considerations
+
+   This document has no IANA actions.  A future revision may register
+   statement content types, authority types and reason codes.
+
+15.  References
+
+15.1.  Normative References
+
+   [RFC2119]  Bradner, S., "Key words for use in RFCs to Indicate
+              Requirement Levels", BCP 14, RFC 2119,
+              DOI 10.17487/RFC2119, March 1997,
+              <https://www.rfc-editor.org/info/rfc2119>.
+
+   [RFC3339]  Klyne, G. and C. Newman, "Date and Time on the Internet:
+              Timestamps", RFC 3339, DOI 10.17487/RFC3339, July 2002,
+              <https://www.rfc-editor.org/info/rfc3339>.
+
+   [RFC7638]  Jones, M. and N. Sakimura, "JSON Web Key (JWK)
+              Thumbprint", RFC 7638, DOI 10.17487/RFC7638, September
+              2015, <https://www.rfc-editor.org/info/rfc7638>.
+
+   [RFC8032]  Josefsson, S. and I. Liusvaara, "Edwards-Curve Digital
+              Signature Algorithm (EdDSA)", RFC 8032,
+              DOI 10.17487/RFC8032, January 2017,
+              <https://www.rfc-editor.org/info/rfc8032>.
+
+   [RFC8174]  Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC
+              2119 Key Words", BCP 14, RFC 8174, DOI 10.17487/RFC8174,
+              May 2017, <https://www.rfc-editor.org/info/rfc8174>.
+
+
+
+Malhotra                   Expires 29 May 2027                 [Page 22]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+   [RFC8785]  Rundgren, A., Jordan, B., and S. Erdtman, "JSON
+              Canonicalization Scheme (JCS)", RFC 8785,
+              DOI 10.17487/RFC8785, June 2020,
+              <https://www.rfc-editor.org/info/rfc8785>.
+
+   [RFC9943]  Birkholz, H., Delignat-Lavaud, A., Fournet, C., Deshpande,
+              Y., and S. Lasker, "An Architecture for Trustworthy and
+              Transparent Digital Supply Chains", RFC 9943,
+              DOI 10.17487/RFC9943, June 2026,
+              <https://www.rfc-editor.org/info/rfc9943>.
+
+   [WEBAUTHN] W3C, "Web Authentication: An API for accessing Public Key
+              Credentials, Level 3",
+              <https://www.w3.org/TR/webauthn-3/>.
+
+15.2.  Informative References
+
+   [AEM]      probityai, "agent-evidence-matrix",
+              <https://github.com/probityai/agent-evidence-matrix>.
+
+   [EID9316]  RFC Errata, "RFC 9942, Erratum ID 9316",
+              <https://www.rfc-editor.org/errata/eid9316>.
+
+   [I-D.farley-acta-signed-receipts]
+              "Signed Decision Receipts for Machine-to-Machine Access
+              Control", Work in Progress, Internet-Draft, draft-farley-
+              acta-signed-receipts-03, September 2026,
+              <https://datatracker.ietf.org/doc/draft-farley-acta-
+              signed-receipts/>.
+
+   [I-D.fassbender-scitt-time-anchor]
+              Fassbender, J., "Umarise's Bitcoin-Anchored Temporal
+              Proofs", Work in Progress, Internet-Draft, draft-
+              fassbender-scitt-time-anchor-08, October 2026,
+              <https://datatracker.ietf.org/doc/draft-fassbender-scitt-
+              time-anchor/>.
+
+   [I-D.hardt-oauth-aauth-protocol]
+              Hardt, D., "AAuth Protocol", Work in Progress, Internet-
+              Draft, draft-hardt-oauth-aauth-protocol-11, September
+              2026, <https://datatracker.ietf.org/doc/draft-hardt-oauth-
+              aauth-protocol/>.
+
+
+
+
+
+
+
+
+
+Malhotra                   Expires 29 May 2027                 [Page 23]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+   [I-D.mih-scitt-agent-action-capsule]
+              Mih, S., "An Agent Action Capsule Profile for SCITT", Work
+              in Progress, Internet-Draft, draft-mih-scitt-agent-action-
+              capsule-05, September 2026,
+              <https://datatracker.ietf.org/doc/draft-mih-scitt-agent-
+              action-capsule/>.
+
+   [I-D.noa-scitt-ai-agent-receipt]
+              Toraman, T., "A SCITT Profile for AI-Agent Action
+              Receipts", Work in Progress, Internet-Draft, draft-noa-
+              scitt-ai-agent-receipt-01, August 2026,
+              <https://datatracker.ietf.org/doc/draft-noa-scitt-ai-
+              agent-receipt/>.
+
+   [OAR]      Open Action Record project, "Open Action Record (OAR)
+              specification", November 2026,
+              <https://github.com/openactionrecord/oar>.
+
+   [RFC3161]  Adams, C., Cain, P., Pinkas, D., and R. Zuccherato,
+              "Internet X.509 Public Key Infrastructure Time-Stamp
+              Protocol (TSP)", RFC 3161, DOI 10.17487/RFC3161, August
+              2001, <https://www.rfc-editor.org/info/rfc3161>.
+
+   [RFC7942]  Sheffer, Y. and A. Farrel, "Improving Awareness of Running
+              Code: The Implementation Status Section", BCP 205,
+              RFC 7942, DOI 10.17487/RFC7942, July 2016,
+              <https://www.rfc-editor.org/info/rfc7942>.
+
+   [RFC9396]  Lodderstedt, T., Richer, J., and B. Campbell, "OAuth 2.0
+              Rich Authorization Requests", RFC 9396,
+              DOI 10.17487/RFC9396, May 2023,
+              <https://www.rfc-editor.org/info/rfc9396>.
+
+   [RFC9701]  Lodderstedt, T., Ed. and V. Dzhuvinov, "JSON Web Token
+              (JWT) Response for OAuth Token Introspection", RFC 9701,
+              DOI 10.17487/RFC9701, January 2025,
+              <https://www.rfc-editor.org/info/rfc9701>.
+
+   [RFC9942]  Steele, O., Birkholz, H., Delignat-Lavaud, A., and C.
+              Fournet, "CBOR Object Signing and Encryption (COSE)
+              Receipts", RFC 9942, DOI 10.17487/RFC9942, June 2026,
+              <https://www.rfc-editor.org/info/rfc9942>.
+
+
+
+
+
+
+
+
+
+Malhotra                   Expires 29 May 2027                 [Page 24]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+Mapping to Open Action Record
+
+      +==============+=============================================+
+      | This         | OAR record field                            |
+      | document     |                                             |
+      +==============+=============================================+
+      | Decision     | phase "decision", result allowed, held or   |
+      | statement    | denied                                      |
+      +--------------+---------------------------------------------+
+      | Authority    | authorities (SPEC section 4.5)              |
+      | set          |                                             |
+      +--------------+---------------------------------------------+
+      | Approval     | phase "decision", result approved, rejected |
+      | statement    | or expired, with approval.binding,          |
+      |              | approval.display_commitment and             |
+      |              | approval.evidence (SPEC section 4.3.1)      |
+      +--------------+---------------------------------------------+
+      | Re-check at  | authority_check on phase "execution";       |
+      | commit       | result refused                              |
+      +--------------+---------------------------------------------+
+      | State        | state_before_commitment,                    |
+      | commitments  | state_after_commitment,                     |
+      |              | target_ref_commitment                       |
+      +--------------+---------------------------------------------+
+      | Outcome      | phase "confirmation", result confirmed or   |
+      | confirmation | not_confirmed                               |
+      +--------------+---------------------------------------------+
+      | Reference to | decision_ref                                |
+      | the previous |                                             |
+      | statement    |                                             |
+      +--------------+---------------------------------------------+
+      | Who decided  | principal in OAR 0.3; to be renamed         |
+      | (a policy or | decided_by                                  |
+      | an approver) |                                             |
+      +--------------+---------------------------------------------+
+      | Reference to | external_ref (SPEC section 4.4)             |
+      | another      |                                             |
+      | receipt      |                                             |
+      +--------------+---------------------------------------------+
+      | Transparency | no equivalent; the sealing service's seals  |
+      | Service      | and signed checkpoints (Section 9.3) are a  |
+      | receipt      | different construction                      |
+      +--------------+---------------------------------------------+
+
+                                 Table 1
+
+
+
+
+
+
+Malhotra                   Expires 29 May 2027                 [Page 25]
+
+Internet-Draft          Open Action Record (OAR)           November 2026
+
+
+Acknowledgments
+
+   The authority set and the re-check at commit respond to public
+   discussion of how agent authorization and agent receipts join.  The
+   constructions build on the SCITT architecture and on the agent
+   receipt profiles cited above.
+
+   The author thanks Bassem, Andre Neumann, Justin Dobson, Tiago Pinto,
+   Xinghua Zhao, Konrad Gruszka and Laurent Lemonnier for feedback that
+   shaped this revision.
+
+   Drafting of this revision was assisted by an AI model.  The author
+   has reviewed every change and is responsible for the text.
+
+Author's Address
+
+   Ravish Malhotra
+   Email: ravish.oar@gmail.com
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Malhotra                   Expires 29 May 2027                 [Page 26]
