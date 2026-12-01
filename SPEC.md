@@ -334,7 +334,7 @@ Whether a commitment whose opening still exists is personal data depends on who 
 
 ## 12. Relationship to other work
 
-OAR is a domain profile for agent actions. Its sealing service, signed statements and checkpoints follow the shape of the IETF SCITT architecture (RFC 9943): signed statements registered with a transparency service that returns receipts. The approval and outcome evidence (sections 4.2 to 4.4) is designed to be added to other agent receipt formats rather than replace them. A COSE encoding and a SCITT registration profile are planned.
+OAR is a domain profile for agent actions. Its sealing service, signed statements and checkpoints follow the shape of the IETF SCITT architecture (RFC 9943): signed statements registered with a transparency service that returns receipts. The approval and outcome evidence (sections 4.2 to 4.4) is designed to be added to other agent receipt formats rather than replace them. A COSE encoding and a SCITT registration profile are planned. This specification is also published as an individual Internet-Draft, draft-malhotra-scitt-oar (revision -01); see [draft/](draft/).
 
 ### 12.1 Composing with other protocols
 

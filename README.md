@@ -207,7 +207,7 @@ If OAR is useful to you, a star helps other developers find it.
 
 ## FAQ
 
-**Is OAR a standard?** It's an open format with a public specification, free to implement. It isn't an industry standard. Its approval and outcome evidence is designed to be added to other agent receipt formats, and we plan to propose it for discussion at the IETF.
+**Is OAR a standard?** It's an open format with a public specification, free to implement. It isn't an industry standard. Its approval and outcome evidence is designed to be added to other agent receipt formats. The specification has been submitted to the IETF as an individual Internet-Draft for the SCITT working group, now at revision -01 ([sources and Datatracker links](draft/)). An Internet-Draft is a work in progress, not an IETF standard.
 
 **Do I need a service or an account?** No. Everything here runs locally. The sealing service is a small piece you can run yourself ([example](examples/sealer-server.ts)). Outside timestamps use any RFC 3161 authority; DigiCert's is free.
 
